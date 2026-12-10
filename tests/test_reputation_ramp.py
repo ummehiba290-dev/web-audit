@@ -16,12 +16,14 @@ class TestReputationRamp(unittest.TestCase):
         result = evaluate_email_ramp([], [], self.now)
         self.assertEqual(result["daily_cap"], 6)
         self.assertEqual(result["stage"], "warmup_6")
-        self.assertEqual(result["automatic_ceiling"], 15)
+        self.assertEqual(result["automatic_ceiling"], 36)
 
     def test_quality_and_volume_unlock_tiers(self):
         self.assertEqual(evaluate_email_ramp(self.attempts(30), [], self.now)["daily_cap"], 10)
-        self.assertEqual(evaluate_email_ramp(self.attempts(75), [], self.now)["daily_cap"], 15)
-        self.assertEqual(evaluate_email_ramp(self.attempts(150), [], self.now)["daily_cap"], 15)
+        self.assertEqual(evaluate_email_ramp(self.attempts(75), [], self.now)["daily_cap"], 10)
+        self.assertEqual(evaluate_email_ramp(self.attempts(100), [], self.now)["daily_cap"], 15)
+        self.assertEqual(evaluate_email_ramp(self.attempts(250), [], self.now)["daily_cap"], 24)
+        self.assertEqual(evaluate_email_ramp(self.attempts(500), [], self.now)["daily_cap"], 36)
 
     def test_bounce_rate_freezes_at_base_cap(self):
         attempts = self.attempts(30)
