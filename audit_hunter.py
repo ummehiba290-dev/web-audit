@@ -222,6 +222,9 @@ def execute_audit_deal_closer():
         print("[AUDIT] Automatic replies are disabled; inbound messages require human review.")
         return
     
+    if not ENABLE_AUDIT_AUTO_REPLY:
+        print('[AUDIT] Automatic replies are disabled; inbound messages require human review.')
+        return
     replied_threads = load_replied_threads()
     
     try:
@@ -325,9 +328,8 @@ def generate_audit_closer_reply(client_email, subject, client_message):
     default_text = (
         "Hello,\n\n"
         "Thank you for reviewing your technical website audit report.\n\n"
-        "We offer two turnkey remediation packages with guaranteed 95+ Core Web Vitals performance:\n"
-        "1. 48-Hour Speed, Technical SEO & Core Vitals Fix: $199 (One-time)\n"
-        "2. Complete Next.js Rebuild + 24/7 AI Lead Capture Suite: $499 (One-time)\n\n"
+        "We can review the measured findings and propose a remediation scope after confirming your goals and technical environment.\n"
+        "Any performance target, delivery timeline, or price will be confirmed in a written proposal after discovery.\n\n"
         "You can view your live diagnostic report here:\n"
         f"{AUDIT_PORTAL_URL}\n\n"
         "Reply with your preferred package ($199 or $499) and preferred payment method (Wise, Bank Wire, PayPal, or USDT) and our billing desk will issue your onboarding invoice immediately.\n\n"
@@ -341,7 +343,7 @@ def generate_audit_closer_reply(client_email, subject, client_message):
     
     try:
         genai.configure(api_key=GEMINI_API_KEY)
-        model = genai.GenerativeModel("gemini-1.5-flash")
+        model = genai.GenerativeModel(os.getenv('GEMINI_MODEL', 'gemini-2.5-flash'))
         
         prompt = (
             f"You are the Lead Systems Auditor at Ummehiba Enterprises.\n"
@@ -351,8 +353,8 @@ def generate_audit_closer_reply(client_email, subject, client_message):
             f"Message: {client_message}\n\n"
             f"Rules:\n"
             f"1. Maintain an authoritative, senior engineering tone.\n"
-            f"2. Present our fixed remediation tiers clearly: $199 (48-Hour Speed, SEO & Core Vitals Fix) or $499 (Full Next.js Rebuild + 24/7 AI Lead Capture Chatbot). No discounts.\n"
-            f"3. Direct them to {AUDIT_PORTAL_URL} or ask them to confirm whether they want the $199 or $499 invoice via email.\n"
+            f"2. Do not promise a guaranteed score, delivery time, or fixed price.\n"
+            f"3. Direct them to {AUDIT_PORTAL_URL} and offer a human-reviewed discovery by email. Do not request payment details.\n"
             f"4. Never share any phone number or WhatsApp. Keep all communication on email.\n"
             f"5. Under 140 words."
         )
@@ -398,10 +400,8 @@ def fetch_url_content(url):
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/122.0.0.0 Safari/537.36"
             }
         )
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT, context=ctx) as response:
+        # Use the platform trust store; never disable TLS certificate verification.
+        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as response:
             return response.read().decode("utf-8", errors="ignore")
     except Exception:
         return ""
