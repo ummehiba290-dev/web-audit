@@ -29,7 +29,7 @@ except Exception:
     DNS_AVAILABLE = False
 
 try:
-    import google.generativeai as genai
+    from google import genai
     GEMINI_AVAILABLE = True
 except Exception:
     GEMINI_AVAILABLE = False
@@ -339,8 +339,8 @@ def generate_audit_closer_reply(client_email, subject, client_message):
         return default_text
     
     try:
-        genai.configure(api_key=GEMINI_API_KEY)
-        model = genai.GenerativeModel(os.getenv('GEMINI_MODEL', 'gemini-2.5-flash'))
+        client = genai.Client(api_key=GEMINI_API_KEY)
+        model_name = os.getenv('GEMINI_MODEL', 'gemini-2.5-flash')
         
         prompt = (
             f"You are the Lead Systems Auditor at Ummehiba Enterprises.\n"
@@ -356,8 +356,8 @@ def generate_audit_closer_reply(client_email, subject, client_message):
             f"5. Under 140 words."
         )
         
-        response = model.generate_content(prompt)
-        return response.text.strip()
+        response = client.models.generate_content(model=model_name, contents=prompt)
+        return (response.text or '').strip()
     except Exception:
         return default_text
 
@@ -518,14 +518,14 @@ def execute_audit_hunter():
     save_contacted_history(contacted_history)
     
     audit_summary = "\n".join([
-        f"• `{t['domain']}` → **Score: {t['speed']}/100** (`{t['email']}`)"
+        f"• `{t['domain']}` — public contact found"
         for t in verified_dispatches[:5]
-    ]) if verified_dispatches else "None"
+    ]) if verified_dispatches else "No eligible public contacts found."
     
     send_discord_notification(
         DISCORD_BOSS_WEBHOOK,
-        "⚡ Trojan Horse Web Audit Report Dispatched",
-        f"**Audits Sent:** {sent_count}/{TARGET_BATCH_SIZE}\n**Live Funnel URL:** [Open Audit Portal]({AUDIT_PORTAL_URL})\n**Packages:** $199 (48h Fix) / $499 (Next.js + AI)",
+        "Web Audit Engine — Cycle Summary",
+        f"**Emails sent:** {sent_count}\n**Candidates held for human review:** {held_count}\n**Portal:** [Open Audit Portal]({AUDIT_PORTAL_URL})\n**Mode:** Audit/review only; automated cold outreach is disabled.",
         color=0x10b981,
         fields=[
             {"name": "Audited Domains & Failing Scores", "value": audit_summary, "inline": False},
