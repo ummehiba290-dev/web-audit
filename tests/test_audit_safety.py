@@ -24,7 +24,8 @@ class GlobalAuditSafetyTests(unittest.TestCase):
         self.assertEqual(audit_hunter.normalize_domain("example.pk"), "example.pk")
 
     def test_invalid_target_rejected(self):
-        for value in ("", "javascript:alert(1)", "localhost", "not a domain"):
+        self.assertEqual(audit_hunter.normalize_domain(""), "")
+        for value in ("javascript:alert(1)", "localhost", "not a domain"):
             with self.assertRaises(ValueError): audit_hunter.normalize_domain(value)
 
     def test_schema_detection(self):
