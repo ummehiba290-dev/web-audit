@@ -231,8 +231,8 @@
       try {
         const metrics = await fetchPageSpeedMetrics(url);
         auditedDomain.textContent = new URL(url).hostname;
-        document.getElementById('scoreSpeed').innerHTML = metrics.speed + '<span class="text-xl text-slate-500">/100</span>';
-        document.getElementById('scoreSeo').innerHTML = metrics.seo + '<span class="text-xl text-slate-500">/100</span>';
+        document.getElementById('scoreSpeed').textContent = metrics.speed + '/100';
+        document.getElementById('scoreSeo').textContent = metrics.seo + '/100';
         document.getElementById('scoreAi').textContent = 'N/A';
         document.getElementById('scoreLoss').textContent = 'Not measured';
         document.getElementById('modalDomain').value = url;
