@@ -1,0 +1,59 @@
+import unittest
+from unittest.mock import patch
+
+import preflight
+from compliance import normalise_country, policy_supported_country_names
+
+
+class TestProductionPreflight(unittest.TestCase):
+    def test_preflight_entrypoint_is_available(self):
+        self.assertTrue(callable(preflight.main))
+
+    def test_gemini_preflight_uses_strict_three_field_json_schema(self):
+        self.assertIn('"subject":"string"', preflight.PREFLIGHT_JSON_SYSTEM_PROMPT)
+        self.assertIn('"body":"string"', preflight.PREFLIGHT_JSON_SYSTEM_PROMPT)
+        self.assertIn('"tier":"string"', preflight.PREFLIGHT_JSON_SYSTEM_PROMPT)
+
+    def test_country_list_is_normalized_and_deduplicated(self):
+        self.assertEqual(
+            preflight.parse_approved_countries(" United States, uk;United States "),
+            ["united states", "uk"],
+        )
+
+    def test_country_list_rejects_worldwide_wildcards(self):
+        self.assertEqual(preflight.parse_approved_countries("United States, worldwide"), [])
+        self.assertEqual(preflight.parse_approved_countries("*"), [])
+
+    def test_country_policy_support_is_explicit_and_normalized(self):
+        supported = policy_supported_country_names()
+        self.assertEqual(normalise_country("US"), "united states")
+        self.assertEqual(normalise_country("PK"), "pakistan")
+        self.assertEqual(supported, {"united states", "canada", "united kingdom", "pakistan", "australia", "united arab emirates", "germany", "france", "singapore", "saudi arabia", "new zealand"})
+
+    @patch("preflight.urllib.request.urlopen")
+    def test_discord_webhook_uses_read_only_get(self, urlopen):
+        class Response:
+            status = 200
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        urlopen.return_value = Response()
+        self.assertTrue(preflight.verify_discord_webhook("https://discord.com/api/webhooks/123/token"))
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.get_method(), "GET")
+
+    @patch("preflight.urllib.request.urlopen")
+    def test_discord_rejects_non_discord_hosts(self, urlopen):
+        self.assertFalse(preflight.verify_discord_webhook("https://evil.example/api/webhooks/123/token"))
+        urlopen.assert_not_called()
+
+    @patch("preflight.urllib.request.urlopen")
+    def test_discord_rejects_query_string(self, urlopen):
+        self.assertFalse(preflight.verify_discord_webhook("https://discord.com/api/webhooks/123/token?x=1"))
+        urlopen.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

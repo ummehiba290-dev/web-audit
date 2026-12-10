@@ -1,0 +1,130 @@
+import json
+import os
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import country_verification as cv
+
+
+class FakeResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, size=-1):
+        return json.dumps(self.payload).encode("utf-8")
+
+
+class TestCountryVerification(unittest.TestCase):
+    def setUp(self):
+        cv._CACHE.clear()
+        cv._LAST_REQUEST_AT = None
+
+    def test_targeted_tld_hints_are_not_claimed_as_verified(self):
+        self.assertEqual(cv.country_hint_from_domain("shop.co.uk"), "GB")
+        self.assertEqual(cv.country_hint_from_domain("company.com.au"), "AU")
+        self.assertEqual(cv.country_hint_from_domain("company.ca"), "CA")
+        self.assertEqual(cv.country_hint_from_domain("company.ae"), "AE")
+        self.assertEqual(cv.country_hint_from_domain("company.com"), "")
+
+    def test_extracts_public_postal_address_from_jsonld(self):
+        page = '''<script type="application/ld+json">
+        {"@type":"Organization","address":{"@type":"PostalAddress",
+        "streetAddress":"10 Main Road","addressLocality":"London",
+        "postalCode":"SW1A 1AA","addressCountry":"United Kingdom"}}
+        </script>'''
+        address = cv.public_postal_address_from_jsonld(page)
+        self.assertIn("10 Main Road", address)
+        self.assertIn("London", address)
+
+    @patch.object(cv, "safe_urlopen")
+    def test_osm_address_result_sets_verified_country_and_keeps_tld_hint(self, mocked):
+        cv._CACHE.clear()
+        mocked.return_value = FakeResponse([{"address": {"country_code": "gb", "country": "United Kingdom"}}])
+        result = cv.verify_business_country("example.co.uk", "10 Main Road, London, SW1A 1AA")
+        self.assertEqual(result["country"], "GB")
+        self.assertTrue(result["country_verified"])
+        self.assertEqual(result["country_source"], "openstreetmap_nominatim_business_address")
+        self.assertEqual(result["country_tld_hint"], "GB")
+
+    @patch.object(cv, "safe_urlopen", side_effect=OSError("offline"))
+    @patch.object(cv.time, "sleep")
+    def test_osm_failure_retries_but_does_not_promote_tld_hint(self, mocked_sleep, mocked):
+        cv._CACHE.clear()
+        result = cv.verify_business_country("example.co.uk", "10 Main Road, London, SW1A 1AA")
+        self.assertEqual(result["country"], "")
+        self.assertFalse(result["country_verified"])
+        self.assertTrue(result["country_tld_hint_only"])
+        self.assertEqual(mocked.call_count, cv.MAX_LOOKUP_ATTEMPTS)
+        self.assertNotIn("10 main road, london, sw1a 1aa", cv._CACHE)
+
+
+    @patch.object(cv, "safe_urlopen")
+    @patch.object(cv.time, "sleep")
+    def test_transient_osm_failure_retries_then_caches_structured_verified_evidence(self, mocked_sleep, mocked):
+        cv._CACHE.clear()
+        mocked.side_effect = [OSError("temporary network issue"),
+                              FakeResponse([{"address": {"country_code": "gb", "country": "United Kingdom"}}])]
+        result = cv.verify_business_country("example.co.uk", "10 Main Road, London, SW1A 1AA")
+        self.assertTrue(result["country_verified"])
+        self.assertEqual(result["country_evidence"]["country"], "GB")
+        self.assertEqual(result["country_evidence"]["source"], "openstreetmap_nominatim_business_address")
+        self.assertEqual(mocked.call_count, 2)
+        mocked_sleep.assert_called_once()
+
+    def test_verified_osm_country_code_passes_country_check_but_requires_documented_lia(self):
+        from compliance import check_outreach_compliance
+        lead = {
+            "country": "", "country_code": "GB", "country_verified": True,
+            "country_source": "openstreetmap_nominatim_structured_result",
+            "subscriber_type": "corporate",
+            "legitimate_interests_assessment": {
+                "status": "approved", "purpose": "Relevant B2B website audit",
+                "necessity": "No less intrusive practical route identified",
+                "balancing_test": "Rights, expectations and safeguards reviewed",
+                "reviewed_by": "Compliance reviewer",
+                "reviewed_at": "2026-12-09T10:00:00Z",
+            },
+        }
+        with patch.dict(os.environ, {
+            "OUTREACH_APPROVED_COUNTRIES": "US,GB,CA,AU,AE",
+            "BUSINESS_POSTAL_ADDRESS": "Verified Business Address",
+            "BUSINESS_POSTAL_ADDRESS_VERIFIED": "true",
+        }, clear=False):
+            allowed, reason = check_outreach_compliance(lead)
+        self.assertTrue(allowed, reason)
+
+    def test_unverified_country_code_is_not_trusted(self):
+        from compliance import check_outreach_compliance
+        lead = {"country_code": "GB", "country_verified": False,
+                "country_source": "openstreetmap_nominatim"}
+        allowed, reason = check_outreach_compliance(lead)
+        self.assertFalse(allowed)
+        self.assertIn("country", reason.lower())
+
+    def test_country_lookup_cache_persists_between_workflow_runs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cache_path = os.path.join(directory, "country_cache.json")
+            original_path = cv.CACHE_FILE
+            try:
+                cv.CACHE_FILE = cache_path
+                cv._CACHE.clear()
+                cv._CACHE["10 main road, london"] = ("GB", "United Kingdom")
+                cv._save_persistent_cache()
+                cv._CACHE.clear()
+                cv._load_persistent_cache()
+                self.assertEqual(cv._CACHE["10 main road, london"]["country"], "GB")
+                self.assertEqual(cv._CACHE["10 main road, london"]["source"], "openstreetmap_nominatim_business_address")
+            finally:
+                cv.CACHE_FILE = original_path
+                cv._CACHE.clear()
+
+
+if __name__ == "__main__":
+    unittest.main()

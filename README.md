@@ -1,1 +1,59 @@
-# web-audit
+# Ummehiba Enterprises — Global Web Audit & Agency Engine
+
+A combined public website-audit funnel and global B2B software-services sales workflow.
+
+## What the system does
+
+- Public website portal uses real Google PageSpeed Insights mobile performance and SEO measurements; unavailable measurements are shown as unavailable, never replaced with invented scores.
+- Global B2B discovery uses sourced business domains and published business contact addresses. Guessed `contact@` addresses are not generated.
+- Email checks validate address syntax, company-domain relationship and DNS/MX evidence. **MX is not proof that a mailbox exists or that a message will reach the inbox.** SMTP probing is not used as a mailbox-existence guarantee.
+- CRM records attempted/sent contacts, processed replies, opt-outs, bounces and deal stages. Previously contacted and suppressed addresses are not sent another first-contact campaign email.
+- Compliance is fail-closed: verified recipient-country evidence, supported country policy, operator country allowlist, real verified sender mailing address, applicable consent/LIA evidence, and STOP suppression are required.
+- Up to 3 first-contact emails per run. Scheduled workflow is configured for 12 run opportunities/day (every 2 hours); GitHub may delay or skip scheduled starts.
+- Daily volume ramps gradually: 6/day warm-up, then 10, 15, 24 and up to 36/day only after sustained sending volume and acceptable observed bounce/opt-out rates. This is a ceiling, not a guaranteed quota. A poor signal freezes the sender at warm-up.
+- Safe AI client replies may answer questions and qualify requirements. The agent cannot accept binding scope/contract terms, invent pricing or deadlines, issue invoices, or send payment instructions.
+- A payment-stage message creates a private Discord red alert. Scope, quotation, delivery commitment and payment confirmation remain human-controlled.
+- Optional public crypto receiving-wallet details may be shown in the private Discord payment alert only. No private key or seed phrase is accepted or stored. A wallet address alone does not prove payment; verify the correct network and transaction before marking a deal paid.
+- The developer agent can generate a constrained client project and create a preview. Production deployment requires the configured GitHub environment approval; it is not silently published.
+
+## Required GitHub Actions secrets
+
+- `ENABLE_AUTONOMOUS_OUTREACH` — set to `true` only after every production preflight check is ready.
+- `GMAIL_USER`, `GMAIL_APP_PASSWORD`
+- `SERPAPI_API_KEY`
+- `GEMINI_API_KEY` (or `GEMINI_KEY`)
+- `CRM_ENCRYPTION_KEY`
+- `BUSINESS_POSTAL_ADDRESS` — genuine, usable sender postal address.
+
+## Required GitHub Actions variables
+
+- `BUSINESS_POSTAL_ADDRESS_VERIFIED=true` only after verifying the address.
+- `OUTREACH_APPROVED_COUNTRIES` — explicit country allowlist; no wildcard.
+- UK campaign LIA sign-off, where applicable: `UK_B2B_LIA_POLICY_APPROVED`, `UK_B2B_LIA_REVIEWER`, `UK_B2B_LIA_REVIEWED_AT`.
+- Optional private Discord payment-alert wallet details: `CRYPTO_WALLET_ADDRESS`, `CRYPTO_NETWORK`, `CRYPTO_ASSET`. Use a public receiving address only; never add private keys or seed phrases.
+
+## Discord
+
+Configure `DISCORD_BOSS_WEBHOOK` and/or `DEAL_LOCK_WEBHOOK`. Each run reports actual CRM/send counts, search usage, newly discovered prospects, inbound replies, bounces, daily ramp status and deals awaiting human payment review. A failed cycle attempts a separate failure alert.
+
+## Client delivery setup
+
+The `Autonomous Client Preview & Approved Deployment` workflow can generate a constrained website from a client brief, run validation, deploy a Vercel preview and request production approval through the `client-production` GitHub environment. Configure `GEMINI_API_KEY`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, and the client-specific Vercel project ID. Production deployment is not an automatic payment-verification action.
+
+## Run modes
+
+- `agency.yml`: scheduled every 2 hours and manually selectable audit, preflight, delivery-test or production mode. Scheduled sends remain disabled unless the live secret is explicitly enabled and preflight succeeds.
+- `audit_engine.yml`: manual diagnostics-only workflow.
+- `client-delivery.yml`: manual client preview and gated production delivery.
+
+## Local tests
+
+```bash
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -p "test_*.py" -v
+python audit_hunter.py --targets audit_targets.txt
+```
+
+## Honest operating limits
+
+No system can guarantee clients, replies, inbox placement, deals, revenue or uninterrupted 24/7 execution. GitHub Actions schedules are best-effort. Public webmail/DNS checks do not confirm mailbox existence. Only actual SMTP success is counted as sent; only a verified inbound reply is counted as a reply.
