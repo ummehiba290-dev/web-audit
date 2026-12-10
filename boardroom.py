@@ -35,6 +35,7 @@ def notify_boss_payment_intent(client_email: str, amount: str = "Not specified b
                 {"name": "Proposed Scope", "value": str(package)[:250], "inline": True},
                 {"name": "Amount", "value": str(amount)[:100], "inline": True},
                 {"name": "Client Message", "value": "Payment-stage intent detected. Full client message remains in the private Gmail thread and encrypted CRM; it is not copied into Discord.", "inline": False},
+                {"name": "Configured Crypto Wallet (internal alert only)", "value": (f"{os.getenv('CRYPTO_ASSET', '').strip()} on {os.getenv('CRYPTO_NETWORK', 'network not configured').strip()}\\n{os.getenv('CRYPTO_WALLET_ADDRESS', 'Wallet not configured').strip()}\\nVerify the transaction on the correct chain before marking paid." if os.getenv("CRYPTO_WALLET_ADDRESS", "").strip() else "Not configured; do not send funds until the company confirms payment instructions."), "inline": False},
                 {"name": "Required Human Action", "value": "Verify accepted scope, written quotation, timeline and payment terms. No invoice or payment request is sent automatically.", "inline": False}
             ],
             "footer": {"text": "UMME HIBA • GLOBAL AGENCY ENGINE"}
