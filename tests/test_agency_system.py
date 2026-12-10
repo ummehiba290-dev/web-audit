@@ -582,5 +582,34 @@ class TestUmmehibaEnterpriseEngine(unittest.TestCase):
             mocked_smtp.assert_not_called()
 
 
+
+class TestCryptoPaymentAlert(unittest.TestCase):
+    @patch("boardroom._post_discord", return_value=True)
+    @patch.dict(os.environ, {
+        "CRYPTO_WALLET_ADDRESS": "0x1234567890abcdef",
+        "CRYPTO_NETWORK": "BNB Smart Chain (BEP-20)",
+        "CRYPTO_ASSET": "USDT",
+        "DISCORD_BOSS_WEBHOOK": "https://discord.example/webhook",
+    }, clear=False)
+    def test_payment_alert_includes_public_wallet_only_in_private_discord_payload(self, mocked_post):
+        self.assertTrue(notify_boss_payment_intent("client@example.com", "$500", "Web platform"))
+        payload = mocked_post.call_args.args[1]
+        fields = payload["embeds"][0]["fields"]
+        wallet_field = next(item for item in fields if item["name"] == "Configured Crypto Wallet (internal alert only)")
+        self.assertIn("0x1234567890abcdef", wallet_field["value"])
+        self.assertIn("BNB Smart Chain (BEP-20)", wallet_field["value"])
+        self.assertIn("Verify the transaction", wallet_field["value"])
+        self.assertNotIn("private key", wallet_field["value"].lower())
+
+    @patch("boardroom._post_discord", return_value=True)
+    @patch.dict(os.environ, {"CRYPTO_WALLET_ADDRESS": "", "DISCORD_BOSS_WEBHOOK": "https://discord.example/webhook"}, clear=False)
+    def test_payment_alert_never_invents_wallet_when_unconfigured(self, mocked_post):
+        self.assertTrue(notify_boss_payment_intent("client@example.com"))
+        payload = mocked_post.call_args.args[1]
+        fields = payload["embeds"][0]["fields"]
+        wallet_field = next(item for item in fields if item["name"] == "Configured Crypto Wallet (internal alert only)")
+        self.assertIn("Not configured", wallet_field["value"])
+
+
 if __name__ == "__main__":
     unittest.main()
