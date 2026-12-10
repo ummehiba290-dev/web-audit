@@ -33,7 +33,7 @@ class GlobalAuditSafetyTests(unittest.TestCase):
         self.assertFalse(audit_hunter.detect_schema("<html><body>plain</body></html>")["detected"])
 
     def test_real_response_headers_feed_diagnostics(self):
-        with patch.object(audit_hunter, "_assert_public_host"), patch.object(audit_hunter, "urlopen") as mocked:
+        with patch.object(audit_hunter, "_assert_public_host"), patch.object(audit_hunter, "safe_urlopen") as mocked:
             class Response:
                 headers = {"Strict-Transport-Security": "max-age=31536000"}
                 def __enter__(self): return self
