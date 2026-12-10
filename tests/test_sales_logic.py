@@ -43,12 +43,11 @@ class SalesIntentTests(unittest.TestCase):
 
 
 class FrontendSecurityTests(unittest.TestCase):
-    def test_public_chat_demo_uses_safe_text_nodes(self):
+    def test_audit_portal_renders_measurements_as_text_not_html(self):
         html = Path("index.html").read_text(encoding="utf-8")
         self.assertNotIn("innerHTML", html)
-        self.assertIn("createTextNode", html)
-        self.assertIn("maxlength=\"500\"", html)
-        self.assertIn("front-end demonstration only", html)
+        self.assertIn("getElementById('scoreSpeed').textContent", html)
+        self.assertIn("getElementById('scoreSeo').textContent", html)
 
 
 if __name__ == "__main__":
