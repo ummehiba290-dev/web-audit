@@ -17,7 +17,6 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -39,10 +38,3 @@ jobs:
         run: |
           python audit_hunter.py
 
-      - name: Persist Audited State
-        run: |
-          git config --global user.name "Ummehiba-Audit-Bot"
-          git config --global user.email "audit@ummehiba-enterprises.com"
-          git add audited_history.json audit_replied_threads.json || true
-          git commit -m "chore: update audited domains history [skip ci]" || echo "No changes to commit"
-          git push origin main || echo "No changes to push"
