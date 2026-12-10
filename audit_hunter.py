@@ -41,6 +41,9 @@ DISCORD_BOSS_WEBHOOK = os.getenv("DISCORD_BOSS_WEBHOOK", "").strip()
 DEAL_LOCK_WEBHOOK = os.getenv("DEAL_LOCK_WEBHOOK", "").strip()
 
 AUDIT_PORTAL_URL = "https://ummehiba290-dev.github.io/web-audit/"
+# Cold outreach remains disabled until per-contact compliance approval exists.
+ENABLE_AUDIT_OUTREACH = False
+ENABLE_AUDIT_AUTO_REPLY = os.getenv("ENABLE_AUDIT_AUTO_REPLY", "false").strip().lower() == "true"
 TARGET_BATCH_SIZE = 8
 REQUEST_TIMEOUT = 6
 
@@ -117,10 +120,8 @@ def send_discord_notification(webhook_url, title, description, color=0x10b981, f
                 "User-Agent": "Ummehiba-AuditOS/1.0"
             }
         )
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT, context=ctx) as response:
+        # Keep TLS certificate verification enabled using the platform trust store.
+        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as response:
             pass
     except Exception as e:
         print(f"[-] Discord Webhook Error: {e}")
@@ -215,6 +216,10 @@ def compute_domain_audit_score(domain):
 def execute_audit_deal_closer():
     print("[*] Launching IMAP Audit Deal Closer...")
     if not GMAIL_USER or not GMAIL_APP_PASSWORD:
+        print("[AUDIT] Reply monitor skipped: Gmail credentials are not configured.")
+        return
+    if not ENABLE_AUDIT_AUTO_REPLY:
+        print("[AUDIT] Automatic replies are disabled; inbound messages require human review.")
         return
     
     replied_threads = load_replied_threads()
@@ -418,8 +423,9 @@ def crawl_website_for_email(domain):
             break
             
     if len(found_emails) > 0:
-        return list(found_emails)[0]
-    return f"contact@{domain}"
+        return sorted(found_emails)[0]
+    # Never invent contact@ addresses when no public contact address is found.
+    return ""
 
 def execute_audit_hunter():
     print("[*] Launching Trojan Horse Web Audit Hunter...")
@@ -482,8 +488,8 @@ def execute_audit_hunter():
             if len(verified_dispatches) >= TARGET_BATCH_SIZE:
                 break
                 
-            r_email = f"contact@{r_domain}"
-            if r_email not in contacted_history and r_domain not in contacted_history:
+            r_email = crawl_website_for_email(r_domain)
+            if r_email and r_email not in contacted_history and r_domain not in contacted_history:
                 if verify_mx_record(r_domain):
                     speed, seo, loss = compute_domain_audit_score(r_domain)
                     verified_dispatches.append({
@@ -497,7 +503,12 @@ def execute_audit_hunter():
                     })
                     
     sent_count = 0
+    held_count = len(verified_dispatches)
     for target in verified_dispatches:
+        # Fail closed until per-recipient lawful basis, source, country and human approval are recorded.
+        if not ENABLE_AUDIT_OUTREACH:
+            print(f"[AUDIT] Candidate held for human review: {target['domain']} ({target['email']})")
+            continue
         pitch_body = generate_audit_email(target)
         subject = f"Critical Web Performance Alert for {target['domain']} (Score: {target['speed']}/100)"
         
