@@ -222,9 +222,6 @@ def execute_audit_deal_closer():
         print("[AUDIT] Automatic replies are disabled; inbound messages require human review.")
         return
     
-    if not ENABLE_AUDIT_AUTO_REPLY:
-        print('[AUDIT] Automatic replies are disabled; inbound messages require human review.')
-        return
     replied_threads = load_replied_threads()
     
     try:
@@ -469,7 +466,7 @@ def execute_audit_hunter():
             continue
             
         target_email = crawl_website_for_email(domain)
-        if target_email in contacted_history:
+        if not target_email or target_email in contacted_history:
             continue
             
         speed, seo, loss = compute_domain_audit_score(domain)
