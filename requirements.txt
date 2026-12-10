@@ -1,0 +1,2 @@
+cryptography>=42.0.0,<47.0.0
+dnspython>=2.6.0,<3.0.0
