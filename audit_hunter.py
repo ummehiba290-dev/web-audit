@@ -4,7 +4,8 @@ import argparse, ipaddress, json, re, socket, time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import Request
+from safe_http import safe_urlopen
 from urllib.error import URLError, HTTPError
 
 try:
@@ -66,7 +67,7 @@ def _fetch_headers_and_html(domain):
     request = Request(f"https://{domain}/", headers={"User-Agent": USER_AGENT, "Accept": "text/html,*/*;q=0.8"})
     started = time.perf_counter()
     try:
-        with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with safe_urlopen(request, timeout=TIMEOUT_SECONDS) as response:
             ttfb = round((time.perf_counter() - started) * 1000, 2)
             headers = {k.lower(): v for k, v in response.headers.items()}
             body = response.read(512_000).decode("utf-8", errors="replace")
