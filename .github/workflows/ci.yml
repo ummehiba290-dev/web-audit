@@ -2,7 +2,7 @@ name: Audit Engine CI
 
 on:
   push:
-    branches: [main, feat/professional-audit-platform]
+    branches: [main, feat/professional-audit-platform, feat/global-audit-engine-safe-manual]
   pull_request:
     branches: [main]
 
