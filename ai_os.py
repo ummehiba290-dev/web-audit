@@ -732,7 +732,7 @@ def run_agency_cycle() -> Dict[str, Any]:
         "compliance_skip_reasons": compliance_skip_reasons,
         "run_url": (
             f"{os.getenv('GITHUB_SERVER_URL', 'https://github.com')}/"
-            f"{os.getenv('GITHUB_REPOSITORY', 'ummehiba290-dev/portfolio')}/actions/runs/{os.getenv('GITHUB_RUN_ID', '')}"
+            f"{os.getenv('GITHUB_REPOSITORY', 'ummehiba290-dev/web-audit')}/actions/runs/{os.getenv('GITHUB_RUN_ID', '')}"
             if os.getenv("GITHUB_RUN_ID") else ""
         )
     }
