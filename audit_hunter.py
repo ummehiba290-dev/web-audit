@@ -46,7 +46,10 @@ def normalize_domain(value):
         raise ValueError(f"Invalid website target: {value!r}")
     host = parsed.hostname.encode("idna").decode("ascii").lower().rstrip(".")
     if host.startswith("www."): host = host[4:]
-    if len(host) > 253 or "." not in host or any(not p or len(p) > 63 for p in host.split(".")):
+    labels = host.split(".")
+    label_pattern = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+    if (len(host) > 253 or len(labels) < 2
+            or any(not label_pattern.fullmatch(label) for label in labels)):
         raise ValueError(f"Invalid public domain: {value!r}")
     return host
 
