@@ -1,0 +1,5 @@
+# Add one public website domain or URL per line. Supports international TLDs.
+# Examples: example.com
+# example.co.uk
+# example.com.au
+# example.pk
