@@ -63,8 +63,9 @@ SYSTEM_EMAIL_DOMAINS = [
 ]
 
 PAYMENT_INTENT_KEYWORDS = [
-    "invoice", "payment", "pay", "proceed", "ready", "start",
-    "bank", "paypal", "usdt", "send account", "hire", "wire", "lock slot"
+    "send the invoice", "please invoice", "payment link", "payment details",
+    "bank transfer", "wire transfer", "paypal", "wise transfer",
+    "ready to proceed", "please send invoice", "onboarding invoice"
 ]
 
 GLOBAL_AUDIT_RESERVE = [
@@ -90,7 +91,7 @@ def send_discord_notification(webhook_url, title, description, color=0x10b981, f
     if not webhook_url:
         return
     
-    content = "@everyone BOSS PAYMENT LO! AUDIT CLIENT ($199/$499) READY HAI!" if alert_everyone else ""
+    content = ""  # Never mass-mention a Discord server for an automated classification.
     
     embed = {
         "title": title,
@@ -98,7 +99,7 @@ def send_discord_notification(webhook_url, title, description, color=0x10b981, f
         "color": color,
         "timestamp": datetime.utcnow().isoformat(),
         "footer": {
-            "text": "Ummehiba AuditOS - Trojan Horse Revenue Engine"
+            "text": "Ummehiba Enterprises | Website Audit"
         }
     }
     
@@ -291,7 +292,7 @@ def execute_audit_deal_closer():
             if is_payment_ready:
                 send_discord_notification(
                     DEAL_LOCK_WEBHOOK or DISCORD_BOSS_WEBHOOK,
-                    "🔥 AUDIT DEAL READY ($199 / $499) - SEND INVOICE!",
+                    "Possible purchase intent — human review required",
                     f"**Client Email:** `{sender_email}`\n**Subject:** {decoded_subject}\n\n**Client Message:**\n> {body_clean[:350]}",
                     color=0xe74c3c,
                     alert_everyone=True
