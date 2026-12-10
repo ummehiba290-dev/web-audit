@@ -2,8 +2,9 @@
 
 The policy uses rolling 30-day SMTP outcomes already recorded in the encrypted CRM.
 It never raises volume on the basis of calendar time alone. Gmail Postmaster/complaint
-telemetry is not currently integrated, so this module deliberately caps automatic
-ramp-up at a hard ceiling of 15 first-contact attempts per rolling 24 hours.
+telemetry is not currently integrated, so this module uses conservative staged caps and a hard
+ceiling of 36 first-contact attempts per rolling 24 hours; the ceiling is reached only after
+500 recent successful sends with low observed bounce and opt-out rates.
 """
 from datetime import datetime, timezone, timedelta
 
