@@ -491,7 +491,7 @@ def run_agency_cycle() -> Dict[str, Any]:
             crm_state["lead_search_cursor"] = (search_cursor + 1) % len(query_catalog)
     try:
         # Permit at most two first-contact attempts per cycle; the rolling reputation cap remains the global 24-hour ceiling.
-        cycle_cap = max(1, min(int(os.getenv("MAX_SENDS_PER_CYCLE", "2")), 2))
+        cycle_cap = max(1, min(int(os.getenv("MAX_SENDS_PER_CYCLE", "3")), 3))
     except ValueError:
         cycle_cap = 1
     # Derive the rolling 24-hour ceiling from 30-day sender outcomes.
