@@ -1,0 +1,754 @@
+import os
+import re
+import hashlib
+from datetime import datetime, timezone, timedelta
+from typing import Dict, Any, Optional
+
+from crypto_guard import CryptoGuard
+from scraper import discover_verified_leads, extract_actual_domain, get_serpapi_account_info
+from researcher import audit_website
+from strategist import generate_pitch, generate_deal_closer_reply
+from commander import EmailCommander
+from boardroom import notify_boss_payment_intent, send_cycle_telemetry
+from compliance import check_outreach_compliance
+from platform_hunter import discover_platform_opportunities
+from reputation_ramp import evaluate_email_ramp, rolling_attempts_in_last_24h, reconcile_ghost_bounces
+
+
+class IntentResult(str):
+    """String intent result with legacy comparison aliases for existing integrations."""
+    def __new__(cls, value: str, confidence: float = 1.0, raw_data: Optional[dict] = None):
+        obj = str.__new__(cls, value)
+        obj.confidence = confidence
+        obj.raw_data = raw_data or {}
+        return obj
+
+    def __eq__(self, other: Any) -> bool:
+        if not isinstance(other, str):
+            return False
+        left = str(self).upper().strip().replace(" ", "_").replace("-", "_")
+        right = str(other).upper().strip().replace(" ", "_").replace("-", "_")
+        aliases = [
+            {"PAYMENT_INTENT", "PAYMENT_QUERY", "PAYMENT_READY", "READY_TO_PAY", "INVOICE_REQUEST"},
+            {"DEAL_ACCEPTANCE", "DEAL_ACCEPTED", "DEAL_WON"},
+            {"OPT_OUT", "UNSUBSCRIBE", "STOP", "REMOVE", "DO_NOT_CONTACT"},
+            {"GENERAL_INQUIRY", "INQUIRY", "INTERESTED", "QUESTION", "INFO_REQUEST", "PRICING_INQUIRY"},
+            {"NOT_INTERESTED", "OBJECTION", "REJECT", "NO_THANKS", "DECLINED"},
+        ]
+        return left == right or any(left in group and right in group for group in aliases)
+
+    def __ne__(self, other: Any) -> bool:
+        return not self.__eq__(other)
+
+    def __hash__(self) -> int:
+        return hash(str(self).upper().strip().replace(" ", "_").replace("-", "_"))
+
+
+def has_explicit_deal_acceptance(text: str, body: Optional[str] = None) -> bool:
+    """True only when a prospect clearly agrees to proceed, not for invoice questions alone."""
+    if body is not None:
+        text = body
+    if not isinstance(text, str) or not text.strip():
+        return False
+    lower = text.lower()
+    if any(x in lower for x in ("what is included", "how much", "what's the price", "what is your pricing", "any discount", "can you do $", "could you reduce")):
+        return False
+    patterns = (
+        r"\bwe accept (your |the )?(proposal|offer|quote|package)\b",
+        r"\bwe agree to (the )?(proposal|scope|terms|quote)\b",
+        r"\b(we|i) (want|would like) to move forward\b",
+        r"\b(ready|happy) to (proceed|start|move forward|hire you)\b",
+        r"\blet'?s (start|proceed|do it|move forward)\b",
+        r"\bplease proceed\b",
+        r"\bgo ahead with (the )?(project|proposal|package|scope)\b",
+        r"\bconfirmed,? let's start\b",
+        r"\b(ready|happy) to pay\b",
+    )
+    return any(re.search(pattern, lower) for pattern in patterns)
+
+
+def classify_inbound_intent(reply_text: str, subject: Optional[str] = None, body: Optional[str] = None) -> IntentResult:
+    if body is not None:
+        reply_text = body
+    elif subject is not None:
+        reply_text = subject
+    if not isinstance(reply_text, str) or not reply_text.strip():
+        return IntentResult("GENERAL_INQUIRY")
+    lower = reply_text.lower().strip()
+
+    opt_out = (
+        "unsubscribe", "opt out", "opt-out", "remove me", "remove us",
+        "do not email", "don't email", "stop emailing", "stop contacting",
+        "take me off", "do not contact", "don't contact", "do not follow up", "don't follow up", "no further emails",
+    )
+    # A standalone STOP/UNSUBSCRIBE/REMOVE reply is an opt-out, too.
+    if re.fullmatch(r"(?:please\s+)?(?:stop|unsubscribe|remove)(?:\s+me)?[\s.!]*", lower):
+        return IntentResult("OPT_OUT")
+    if any(term in lower for term in opt_out):
+        return IntentResult("OPT_OUT")
+
+    objections = (
+        "not interested", "no thanks", "no thank you", "pass on this",
+        "not looking", "not at this time", "not right now", "too expensive",
+        "too costly", "outside our budget", "over our budget",
+    )
+    if any(term in lower for term in objections):
+        return IntentResult("NOT_INTERESTED")
+
+    payment_terms = (
+        "send the invoice", "send invoice", "payment link", "payment details",
+        "bank details", "wire details", "where do we pay", "how can we pay",
+        "ready to pay", "pay the deposit", "payment method",
+    )
+    if has_explicit_deal_acceptance(reply_text) or any(term in lower for term in payment_terms):
+        return IntentResult("PAYMENT_INTENT")
+
+    proposal_terms = ("pricing and scope", "scope and pricing", "proposal", "formal quote", "project estimate")
+    if any(term in lower for term in proposal_terms):
+        return IntentResult("PROPOSAL_REQUEST")
+    return IntentResult("GENERAL_INQUIRY")
+
+
+def process_inbound_reply(lead: dict, reply_text: str) -> Dict[str, Any]:
+    intent = classify_inbound_intent(reply_text)
+    if intent == "PAYMENT_INTENT":
+        # A payment/invoice question is not automatically an accepted deal.
+        deal_accepted = has_explicit_deal_acceptance(reply_text)
+        alerted = notify_boss_payment_intent(
+            client_email=lead.get("email", "unknown"),
+            amount="Not specified by client",
+            package="Scope and price require human confirmation",
+            message=reply_text,
+        )
+        return {
+            "intent": intent,
+            "deal_accepted": deal_accepted,
+            "new_status": "DEAL_ACCEPTED_AWAITING_PAYMENT" if deal_accepted else "PAYMENT_QUERY_REQUIRES_HUMAN",
+            "boss_alerted": alerted,
+            "action": "BOSS_RED_ALERT" if alerted else "BOSS_ALERT_DELIVERY_FAILED",
+        }
+    if intent == "OPT_OUT":
+        return {"intent": intent, "new_status": "OPTED_OUT", "boss_alerted": False, "action": "SUPPRESS"}
+    if intent == "NOT_INTERESTED":
+        return {"intent": intent, "new_status": "DECLINED", "boss_alerted": False, "action": "ARCHIVE"}
+    closer_reply = generate_deal_closer_reply(reply_text, lead, intent)
+    return {
+        "intent": intent,
+        "new_status": "REPLIED",
+        "boss_alerted": False,
+        "closer_reply": closer_reply,
+        "action": "DRAFT_REPLY",
+    }
+
+
+def _is_country_verification_failure(reason: str) -> bool:
+    text = str(reason or "").casefold()
+    return "country lacks verified" in text or "country could not be verified" in text
+
+
+def queue_has_eligible_compliant_candidate(
+    prospect_pool: list,
+    existing_emails: Optional[set] = None,
+    existing_domains: Optional[set] = None,
+    attempted_emails: Optional[set] = None,
+    attempted_domains: Optional[set] = None,
+    suppressed: Optional[set] = None,
+) -> bool:
+    """Check only uncontacted, unsuppressed queue items that pass compliance."""
+    blocked_emails = {
+        str(value).strip().lower()
+        for group in (existing_emails, attempted_emails, suppressed)
+        for value in (group or set())
+    }
+    blocked_domains = {
+        str(value).strip().lower()
+        for group in (existing_domains, attempted_domains)
+        for value in (group or set())
+    }
+    for lead in prospect_pool or []:
+        if not isinstance(lead, dict) or str(lead.get("status", "")).upper() == "ARCHIVED_UNQUALIFIED":
+            continue
+        email_addr = str(lead.get("email", "")).strip().lower()
+        domain = str(lead.get("domain", "")).strip().lower()
+        if not email_addr or not domain or email_addr in blocked_emails or domain in blocked_domains:
+            continue
+        if check_outreach_compliance(lead)[0]:
+            return True
+    return False
+
+
+def process_inbound_replies(commander: EmailCommander, crm_data: dict) -> Dict[str, Any]:
+    raw_replies = commander.fetch_inbound_replies()
+    processed_ids = set(crm_data.setdefault("processed_reply_ids", []))
+    leads_by_email = {lead.get("email", "").lower(): lead for lead in crm_data.get("leads", [])}
+    processed_count = 0
+    duplicate_count = 0
+    auto_replies_sent = 0
+    bounce_count = 0
+    for item in raw_replies:
+        stable_id = item.get("uid") or hashlib.sha256(
+            (item.get("from", "") + item.get("subject", "") + item.get("body", "")).encode()
+        ).hexdigest()
+        if stable_id in processed_ids:
+            duplicate_count += 1
+            continue
+
+        if item.get("is_bounce"):
+            recipient = str(item.get("bounced_recipient", "")).strip().lower()
+            original_message_id = str(item.get("original_message_id", "")).strip()
+            now = datetime.now(timezone.utc)
+            matching_attempt = None
+            if original_message_id and recipient and "@" in recipient and not any(ch in recipient for ch in "\r\n <>"):
+                for attempt in crm_data.get("outreach_attempts", []):
+                    if not isinstance(attempt, dict):
+                        continue
+                    if str(attempt.get("email", "")).strip().lower() != recipient:
+                        continue
+                    if str(attempt.get("message_id", "")).strip() != original_message_id:
+                        continue
+                    if str(attempt.get("status", "")).upper() != "SENT":
+                        continue
+                    try:
+                        sent_at = datetime.fromisoformat(str(attempt.get("sent_at", "")).replace("Z", "+00:00"))
+                        if sent_at.tzinfo is None:
+                            sent_at = sent_at.replace(tzinfo=timezone.utc)
+                    except (TypeError, ValueError):
+                        continue
+                    if now - sent_at > timedelta(hours=24) or sent_at > now + timedelta(minutes=5):
+                        continue
+                    received_raw = str(item.get("received_at", "")).strip()
+                    if received_raw:
+                        try:
+                            received_at = datetime.fromisoformat(received_raw.replace("Z", "+00:00"))
+                            if received_at.tzinfo is None:
+                                received_at = received_at.replace(tzinfo=timezone.utc)
+                        except ValueError:
+                            continue
+                        if received_at < sent_at - timedelta(minutes=5) or received_at - sent_at > timedelta(hours=24):
+                            continue
+                    matching_attempt = attempt
+                    break
+            # Ignore legacy daemons and unrelated DSNs: a bounce must correlate
+            # to this sender's own campaign Message-ID and a SENT attempt <24h old.
+            if matching_attempt:
+                suppression = crm_data.setdefault("suppression_list", [])
+                if recipient not in {str(value).lower() for value in suppression}:
+                    suppression.append(recipient)
+                bounced_lead = leads_by_email.get(recipient)
+                if bounced_lead:
+                    bounced_lead["status"] = "BOUNCED"
+                    bounced_lead["last_updated"] = now.isoformat()
+                matching_attempt["status"] = "BOUNCED"
+                matching_attempt["bounced_at"] = now.isoformat()
+                matching_attempt["bounce_original_message_id"] = original_message_id
+                matching_attempt["bounce_received_at"] = received_at.isoformat() if received_raw else now.isoformat()
+                bounce_count += 1
+            else:
+                print("[BOUNCE IGNORED] DSN did not match a recent sent campaign Message-ID.")
+            processed_ids.add(stable_id)
+            continue
+
+        sender = item.get("from", "").lower().strip()
+        lead = leads_by_email.get(sender)
+        if not lead:
+            continue
+        body = item.get("body", "")
+        subject = item.get("subject", "")
+        # Some mail clients send a one-word opt-out in the subject with an empty body.
+        intent_text = "\n".join(part for part in (subject, body) if isinstance(part, str) and part.strip())
+        result = process_inbound_reply(lead, intent_text)
+        lead["status"] = result["new_status"]
+        if result["new_status"] == "OPTED_OUT":
+            suppressed = crm_data.setdefault("suppression_list", [])
+            opted_out_email = lead.get("email", "").strip().lower()
+            if opted_out_email and opted_out_email not in {str(x).lower() for x in suppressed}:
+                suppressed.append(opted_out_email)
+        lead["last_reply"] = body[:500]
+        lead["last_updated"] = datetime.now(timezone.utc).isoformat()
+        lead["last_intent"] = str(result["intent"])
+        processed_ids.add(stable_id)
+        processed_count += 1
+        # Continue the sales conversation automatically; payment actions remain human-only.
+        if result.get("closer_reply") and result["new_status"] == "REPLIED":
+            reply_body = result["closer_reply"].get("reply_body", "")
+            subject = item.get("subject", "").strip()
+            if reply_body:
+                if commander.send_email(sender, subject if subject.lower().startswith("re:") else "Re: " + subject, reply_body):
+                    auto_replies_sent += 1
+    crm_data["processed_reply_ids"] = list(processed_ids)[-5000:]
+    return {"replies_processed": processed_count, "duplicates_skipped": duplicate_count, "auto_replies_sent": auto_replies_sent, "bounces_processed": bounce_count}
+
+
+def merge_discovered_prospects(
+    prospect_pool: list,
+    discovered: list,
+    existing_emails: Optional[set] = None,
+    existing_domains: Optional[set] = None,
+    suppressed: Optional[set] = None,
+) -> list:
+    """Merge fresh discoveries into a persistent queue without duplicating or re-adding contacted leads."""
+    existing_emails = {str(value).strip().lower() for value in (existing_emails or set())}
+    existing_domains = {str(value).strip().lower() for value in (existing_domains or set())}
+    suppressed = {str(value).strip().lower() for value in (suppressed or set())}
+    pool = [item for item in (prospect_pool or []) if isinstance(item, dict)]
+    known = {
+        (str(item.get("email", "")).strip().lower(), str(item.get("domain", "")).strip().lower())
+        for item in pool
+    }
+    for item in discovered or []:
+        if not isinstance(item, dict):
+            continue
+        email_addr = str(item.get("email", "")).strip().lower()
+        domain = str(item.get("domain", "")).strip().lower()
+        key = (email_addr, domain)
+        if (
+            email_addr and domain and key not in known
+            and email_addr not in existing_emails
+            and email_addr not in suppressed
+            and domain not in existing_domains
+        ):
+            pool.append(item)
+            known.add(key)
+    return pool
+
+
+def archive_unqualified_lead(lead: dict, prospect_pool: list, crm_state: dict, reason: str, checked_at: Optional[str] = None) -> list:
+    """Permanently move a compliance-failing prospect out of the active queue."""
+    checked_at = checked_at or datetime.now(timezone.utc).isoformat()
+    email_addr = str(lead.get("email", "")).strip().lower()
+    domain = str(lead.get("domain", "")).strip().lower()
+    reason = str(reason or "Compliance gate failed")
+    lead.update({"status": "ARCHIVED_UNQUALIFIED", "archived_at": checked_at,
+                 "archive_reason": reason, "is_eligible": False,
+                 "outreach_ready": False, "outreach_readiness_reason": reason})
+    archive = crm_state.setdefault("archived_unqualified", [])
+    if not any(isinstance(x, dict) and str(x.get("email", "")).strip().lower() == email_addr
+               and str(x.get("domain", "")).strip().lower() == domain for x in archive):
+        archive.append(lead)
+    return [x for x in (prospect_pool or []) if not (
+        str(x.get("email", "")).strip().lower() == email_addr
+        and str(x.get("domain", "")).strip().lower() == domain)]
+
+
+def remove_prospect_from_pool(prospect_pool: list, email_addr: str, domain: str) -> list:
+    """Remove a prospect from the pending queue after a confirmed successful send."""
+    email_addr = str(email_addr or "").strip().lower()
+    domain = str(domain or "").strip().lower()
+    return [
+        item for item in (prospect_pool or [])
+        if not (
+            str(item.get("email", "")).strip().lower() == email_addr
+            or str(item.get("domain", "")).strip().lower() == domain
+        )
+    ]
+
+
+def run_agency_cycle() -> Dict[str, Any]:
+    cycle_started_at = datetime.now(timezone.utc).isoformat()
+    print("=" * 60)
+    print("UMMEHIBA ENTERPRISES — AUTONOMOUS SALES CYCLE")
+    print("=" * 60)
+
+    guard = CryptoGuard()
+    crm_state = guard.load_crm_state()
+    commander = EmailCommander()
+    if not commander.audit_mode and not commander.verify_connectivity():
+        raise RuntimeError("Gmail SMTP/IMAP preflight failed; live outreach blocked before any email dispatch.")
+    inbound_stats = process_inbound_replies(commander, crm_state)
+    print(f"[*] Inbound replies: {inbound_stats['replies_processed']} | Duplicates skipped: {inbound_stats['duplicates_skipped']}")
+
+    # SerpApi has a bounded monthly allowance. Reserve a margin for the no-send
+    # preflight and manual checks; default to 240 searches/month (below the public
+    # 250-search free allowance). One lead query runs every other cycle; one
+    # platform query runs on the first cycle, then every sixth cycle.
+    search_key_present = bool(os.getenv("SERPAPI_API_KEY", "").strip())
+    month_key = datetime.now(timezone.utc).strftime("%Y-%m")
+    monthly_usage = crm_state.setdefault("serpapi_monthly_usage", {})
+    try:
+        monthly_cap = int(os.getenv("SERPAPI_MONTHLY_SEARCH_CAP", "240").strip() or "240")
+    except (TypeError, ValueError):
+        monthly_cap = 240
+    monthly_cap = max(0, min(monthly_cap, 10000))
+    try:
+        cycle_counter = int(crm_state.get("serpapi_cycle_counter", 0)) + 1
+    except (TypeError, ValueError):
+        cycle_counter = 1
+    crm_state["serpapi_cycle_counter"] = cycle_counter
+    try:
+        monthly_used = max(0, int(monthly_usage.get(month_key, 0) or 0))
+    except (TypeError, ValueError):
+        monthly_used = 0
+    local_budget_remaining = max(0, monthly_cap - monthly_used)
+    account_info = get_serpapi_account_info() if search_key_present else {}
+    provider_remaining = account_info.get("plan_searches_left") or account_info.get("total_searches_left")
+    if account_info and provider_remaining is not None:
+        search_budget_remaining = min(local_budget_remaining, max(0, int(provider_remaining)))
+    else:
+        search_budget_remaining = 0
+        if search_key_present:
+            print("[SEARCH BUDGET] SerpApi account quota could not be verified; all search discovery paused safely.")
+    run_lead_search = bool(search_key_present and search_budget_remaining > 0 and cycle_counter % 2 == 1)
+    if run_lead_search:
+        monthly_used += 1
+        search_budget_remaining -= 1
+    run_platform_search = bool(search_key_present and search_budget_remaining > 0 and (cycle_counter % 6 == 0 or cycle_counter == 1))
+    if run_platform_search:
+        monthly_used += 1
+        search_budget_remaining -= 1
+    searches_reserved_this_cycle = int(run_lead_search) + int(run_platform_search)
+    reported_serpapi_usage = (
+        int(account_info.get("this_month_usage", 0) or 0) + searches_reserved_this_cycle
+        if account_info else monthly_used
+    )
+    reported_serpapi_cap = (
+        int(account_info.get("searches_per_month", 0) or monthly_cap)
+        if account_info else monthly_cap
+    )
+    crm_state["serpapi_monthly_usage"] = {month_key: monthly_used}
+
+    # Public platform buying signals are stored for human review only; the engine
+    # never logs into platforms, sends DMs, or submits proposals automatically.
+    try:
+        platform_cursor = int(crm_state.get("platform_search_cursor", 0))
+    except (TypeError, ValueError):
+        platform_cursor = 0
+    platform_signals = []
+    if run_platform_search:
+        platform_signals, next_platform_cursor = discover_platform_opportunities(platform_cursor, limit=5)
+        crm_state["platform_search_cursor"] = next_platform_cursor
+    platform_opportunities = crm_state.setdefault("platform_opportunities", [])
+    known_opportunity_urls = {
+        str(item.get("url", "")).strip()
+        for item in platform_opportunities
+        if isinstance(item, dict) and item.get("url")
+    }
+    new_platform_opportunities = []
+    for opportunity in platform_signals:
+        opportunity_url = str(opportunity.get("url", "")).strip()
+        if opportunity_url and opportunity_url not in known_opportunity_urls:
+            known_opportunity_urls.add(opportunity_url)
+            platform_opportunities.append(opportunity)
+            new_platform_opportunities.append(opportunity)
+    crm_state["platform_opportunities"] = platform_opportunities[-1000:]
+
+    existing_emails = {str(l.get("email", "")).strip().lower() for l in crm_state.get("leads", [])}
+    existing_domains = {str(l.get("domain", "")).strip().lower() for l in crm_state.get("leads", []) if l.get("domain")}
+    # Keep discovered but not-yet-contacted records in the encrypted CRM. Audit
+    # runs must not discard the email/contact details after counting a domain.
+    prospect_pool = crm_state.setdefault("prospect_pool", [])
+    if not isinstance(prospect_pool, list):
+        prospect_pool = []
+        crm_state["prospect_pool"] = prospect_pool
+    # Persist an attempt ledger before SMTP dispatch: a crash after send must not
+    # cause the same prospect to receive another first-contact email next cycle.
+    outreach_attempts = crm_state.setdefault("outreach_attempts", [])
+    attempted_emails = {
+        str(item.get("email", "")).strip().lower()
+        for item in outreach_attempts
+        if isinstance(item, dict) and item.get("email")
+    }
+    attempted_domains = {
+        str(item.get("domain", "")).strip().lower()
+        for item in outreach_attempts
+        if isinstance(item, dict) and item.get("domain")
+    }
+    suppressed = {str(x).strip().lower() for x in crm_state.get("suppression_list", [])}
+    query_override = os.getenv("LEAD_SEARCH_QUERIES", "").strip()
+    queries = ""
+    if run_lead_search:
+        if query_override:
+            # Even a manual override is restricted to one paid search request per run.
+            queries = query_override.split("||")[0].strip()
+        else:
+            # Rotate one market/sector query per eligible run to stay within the
+            # monthly provider budget while still covering global markets over time.
+            query_catalog = [
+                "small business website redesign United States", "professional services web development United Kingdom",
+                "clinic website performance Australia", "B2B automation agency Canada",
+                "ecommerce platform development United Arab Emirates", "business website redesign Japan",
+                "law firm client portal development Germany", "accounting firm automation Netherlands",
+                "hotel booking website development Singapore", "property management software Saudi Arabia",
+                "manufacturing ERP integration India", "logistics software development New Zealand",
+                "education platform development Ireland", "healthcare website accessibility France",
+                "finance business portal development Switzerland", "construction company CRM automation South Africa",
+                "retail ecommerce redesign Sweden", "SaaS product development Norway",
+                "recruitment agency automation Spain", "consulting firm website development Italy",
+                "wholesale B2B portal development Malaysia", "travel company booking automation Thailand",
+                "insurance broker client portal Poland", "real estate website development Qatar",
+                "automotive dealer CRM integration Mexico", "nonprofit website modernization Brazil",
+                "professional training platform Indonesia", "industrial supplier ecommerce Turkey",
+                "business process automation Philippines", "enterprise web application development South Korea",
+                "small business website redesign Portugal", "digital agency overflow development Belgium",
+                "clinic appointment automation Austria", "B2B SaaS integration Denmark",
+                "custom software development Finland", "web application modernization Czech Republic",
+                "business website redesign Greece", "ecommerce development Vietnam"
+            ]
+            try:
+                search_cursor = int(crm_state.get("lead_search_cursor", 0)) % len(query_catalog)
+            except (TypeError, ValueError):
+                search_cursor = 0
+            queries = query_catalog[search_cursor]
+            crm_state["lead_search_cursor"] = (search_cursor + 1) % len(query_catalog)
+    try:
+        # Permit at most two first-contact attempts per cycle; the rolling reputation cap remains the global 24-hour ceiling.
+        cycle_cap = max(1, min(int(os.getenv("MAX_SENDS_PER_CYCLE", "2")), 2))
+    except ValueError:
+        cycle_cap = 1
+    # Derive the rolling 24-hour ceiling from 30-day sender outcomes.
+    # Poor bounce/opt-out rates prevent reputation-based ramp-up; the rolling cap remains enforced below.
+    ghost_bounces_reset = reconcile_ghost_bounces(outreach_attempts, crm_state.get("leads", []))
+    if ghost_bounces_reset:
+        print(f"[BOUNCE RECONCILIATION] Reset {ghost_bounces_reset} legacy/unverified ghost bounce record(s).")
+    ramp_status = evaluate_email_ramp(outreach_attempts, crm_state.get("leads", []))
+    attempts_last_24h = rolling_attempts_in_last_24h(outreach_attempts)
+    daily_limit = int(ramp_status["daily_cap"])
+    daily_remaining = max(0, daily_limit - attempts_last_24h)
+    cycle_cap = min(cycle_cap, daily_remaining)
+
+    pitched_this_cycle = 0
+    send_attempts_this_cycle = 0
+    prospects_reviewed_this_cycle = 0
+    compliance_skips_this_cycle = 0
+    compliance_skip_reasons = {}
+    leads_discovered = discover_verified_leads(query=queries, limit=10) if run_lead_search and queries else []
+    # Add every newly discovered contact to the encrypted pending queue once.
+    # The queue survives AUDIT_ONLY runs and can be reconsidered after approval.
+    archived_keys = {
+        (str(x.get("email", "")).strip().lower(), str(x.get("domain", "")).strip().lower())
+        for x in crm_state.get("archived_unqualified", []) if isinstance(x, dict)
+    }
+    leads_discovered = [x for x in leads_discovered if
+        (str(x.get("email", "")).strip().lower(), str(x.get("domain", "")).strip().lower()) not in archived_keys]
+    prospect_pool = [x for x in prospect_pool if
+        (str(x.get("email", "")).strip().lower(), str(x.get("domain", "")).strip().lower()) not in archived_keys]
+    prospect_pool = merge_discovered_prospects(
+        prospect_pool, leads_discovered, existing_emails, existing_domains, suppressed
+    )
+    crm_state["prospect_pool"] = prospect_pool
+
+    # If every queued item fails the current compliance gate, spend at most one
+    # remaining verified SerpApi search on a fresh UK/US corporate discovery.
+    # Each returned domain still needs public-address country evidence from the
+    # existing Nominatim verifier; country codes are never inferred from TLDs.
+    if not queue_has_eligible_compliant_candidate(
+        prospect_pool, existing_emails, existing_domains,
+        attempted_emails, attempted_domains, suppressed
+    ) and search_budget_remaining > 0 and search_key_present:
+        fallback_query = (
+            "United Kingdom UK and United States US incorporated corporate businesses "
+            "official company websites professional services software automation public business contact page"
+        )
+        fresh_targets = discover_verified_leads(query=fallback_query, limit=8)
+        fresh_targets = [
+            lead for lead in fresh_targets
+            if lead.get("country_verified") is True
+            and str(lead.get("country_code", "")).upper() in {"GB", "US"}
+            and str(lead.get("subscriber_type", "")).casefold() == "corporate"
+            and (str(lead.get("email", "")).strip().lower(),
+                 str(lead.get("domain", "")).strip().lower()) not in archived_keys
+        ]
+        leads_discovered.extend(fresh_targets)
+        prospect_pool = merge_discovered_prospects(
+            prospect_pool, fresh_targets, existing_emails, existing_domains, suppressed
+        )
+        crm_state["prospect_pool"] = prospect_pool
+        monthly_used += 1
+        search_budget_remaining -= 1
+        reported_serpapi_usage += 1
+        crm_state["serpapi_monthly_usage"] = {month_key: monthly_used}
+        print(f"[FRESH DISCOVERY] UK/US verified corporate prospects added: {len(fresh_targets)}.")
+
+    # Revisit queued prospects even on cycles where no fresh search is scheduled.
+    # Do not treat discovery as consent: every contact still passes country,
+    # sender-identity, site-audit, suppression and send-mode gates below.
+    for lead in list(prospect_pool):
+        if not isinstance(lead, dict) or str(lead.get("status", "")).upper() == "ARCHIVED_UNQUALIFIED":
+            continue
+        email_addr = str(lead.get("email", "")).strip().lower()
+        domain = str(lead.get("domain", "")).strip().lower()
+        if (
+            not email_addr
+            or not domain
+            or email_addr in existing_emails
+            or email_addr in attempted_emails
+            or email_addr in suppressed
+            or domain in existing_domains
+            or domain in attempted_domains
+        ):
+            continue
+        if not commander.audit_mode and send_attempts_this_cycle >= cycle_cap:
+            print(f"[CYCLE CAP] Safe send cap reached ({cycle_cap}); remaining candidates stay queued.")
+            break
+        prospects_reviewed_this_cycle += 1
+        compliant, compliance_reason = check_outreach_compliance(lead)
+        checked_at = datetime.now(timezone.utc).isoformat()
+        country_evidence = lead.get("country_evidence") if isinstance(lead.get("country_evidence"), dict) else {}
+        lead["is_eligible"] = bool(compliant)
+        lead["eligibility_checked_at"] = checked_at
+        lead["eligibility_reason"] = compliance_reason
+        lead["eligibility_audit"] = {
+            "checked_at": checked_at,
+            "compliance_passed": bool(compliant),
+            "compliance_reason": compliance_reason,
+            "country": lead.get("country") or lead.get("country_code", ""),
+            "country_verified": bool(lead.get("country_verified")),
+            "country_source": lead.get("country_source", ""),
+            "country_evidence": country_evidence,
+            "subscriber_type": lead.get("subscriber_type", ""),
+            "lia_status": (lead.get("legitimate_interests_assessment") or {}).get("status", "")
+                if isinstance(lead.get("legitimate_interests_assessment"), dict) else "",
+            "consent_evidence_recorded": bool(lead.get("consent_evidence")),
+        }
+        lead["outreach_ready"] = False
+        lead["outreach_readiness_reason"] = compliance_reason if not compliant else "Awaiting website and AI draft checks"
+        if not compliant:
+            compliance_skips_this_cycle += 1
+            compliance_skip_reasons[compliance_reason] = compliance_skip_reasons.get(compliance_reason, 0) + 1
+            prospect_pool = archive_unqualified_lead(lead, prospect_pool, crm_state, compliance_reason, checked_at)
+            crm_state["prospect_pool"] = prospect_pool
+            archived_keys.add((email_addr, domain))
+            print(f"[LEAD ARCHIVED] Compliance failed; removed from active queue: {domain} ({compliance_reason}).")
+            continue
+        # Eligibility means the configured compliance gate passed; it is not a
+        # legal opinion or a substitute for country-specific human review.
+        audit_res = audit_website(domain)
+        lead["website_audit_checked_at"] = datetime.now(timezone.utc).isoformat()
+        lead["website_reachable"] = bool(audit_res.get("reachable"))
+        if not audit_res.get("reachable"):
+            lead["outreach_readiness_reason"] = "Website not reachable for a reliable audit"
+            print(f"[LEAD SKIPPED] Website not reachable for a reliable audit: {domain}")
+            continue
+        pitch = generate_pitch(lead, audit_res)
+        lead["ai_personalization_generated"] = bool(pitch.get("ai_generated"))
+        if not commander.audit_mode and not pitch.get("ai_generated"):
+            lead["outreach_readiness_reason"] = "AI personalization unavailable or failed validation; generic email prohibited"
+            print(f"[LEAD SKIPPED] AI personalization unavailable; no generic live email sent to {email_addr}.")
+            continue
+        lead["outreach_ready"] = True
+        lead["outreach_readiness_reason"] = "Compliance, website, and personalized-draft checks passed"
+        attempt = None
+        if not commander.audit_mode:
+            attempt = {
+                "email": email_addr,
+                "domain": domain,
+                "source_url": lead.get("source_url", ""),
+                "status": "ATTEMPTING",
+                "attempted_at": datetime.now(timezone.utc).isoformat(),
+                "message_id": "",
+            }
+            outreach_attempts.append(attempt)
+            send_attempts_this_cycle += 1
+            attempted_emails.add(email_addr)
+            attempted_domains.add(domain)
+            # Save before sending so retries/crashes cannot silently duplicate outreach.
+            guard.save_crm_state(crm_state)
+
+        success = commander.dispatch_cold_email(email_addr, pitch["subject"], pitch["body"])
+        # Audit simulations are never recorded as real sends or real leads.
+        if success and not commander.audit_mode:
+            sent_at = datetime.now(timezone.utc).isoformat()
+            attempt["message_id"] = str(getattr(commander, "last_message_id", "") or "")
+            attempt["status"] = "SENT"
+            attempt["sent_at"] = sent_at
+            lead["status"] = "PITCHED"
+            lead["audit_score"] = audit_res.get("performance_score", 0)
+            lead["pitched_at"] = sent_at
+            crm_state.setdefault("leads", []).append(lead)
+            existing_emails.add(email_addr)
+            prospect_pool = remove_prospect_from_pool(prospect_pool, email_addr, domain)
+            crm_state["prospect_pool"] = prospect_pool
+            pitched_this_cycle += 1
+        elif not success and not commander.audit_mode:
+            attempt["status"] = "FAILED"
+            attempt["failed_at"] = datetime.now(timezone.utc).isoformat()
+        elif success:
+            print(f"[AUDIT ONLY] Would contact {email_addr}; no CRM send record created.")
+
+    metrics = crm_state.setdefault("metrics", {})
+    leads = crm_state.get("leads", [])
+    discovered_domains = crm_state.setdefault("discovered_domains", [])
+    known_discovered_domains = {str(value).lower() for value in discovered_domains}
+    newly_discovered_domains = []
+    for item in leads_discovered:
+        discovered_domain = str(item.get("domain", "")).strip().lower()
+        if discovered_domain and discovered_domain not in known_discovered_domains:
+            known_discovered_domains.add(discovered_domain)
+            discovered_domains.append(discovered_domain)
+            newly_discovered_domains.append(discovered_domain)
+
+    metrics["total_leads_analyzed"] = len(discovered_domains)
+    metrics["proposals_sent"] = sum(1 for lead in leads if lead.get("pitched_at"))
+    metrics["qualified_replies"] = sum(1 for lead in leads if lead.get("status") == "REPLIED")
+    metrics["deals_locked"] = sum(1 for lead in leads if lead.get("status") in ("DEAL_ACCEPTED_AWAITING_PAYMENT", "CLOSED_WON"))
+    metrics["payment_action_required"] = sum(1 for lead in leads if lead.get("status") in ("DEAL_ACCEPTED_AWAITING_PAYMENT", "PAYMENT_QUERY_REQUIRES_HUMAN"))
+    metrics["active_pipeline_value"] = sum(float(lead.get("quoted_amount", 0) or 0) for lead in leads if lead.get("status") in ("DEAL_ACCEPTED_AWAITING_PAYMENT", "CLOSED_WON"))
+    metrics["leads_discovered_this_cycle"] = len(newly_discovered_domains)
+    metrics["pending_prospects_for_review"] = len(prospect_pool)
+    metrics["platform_opportunities_discovered_this_cycle"] = len(new_platform_opportunities)
+    metrics["platform_opportunities_total"] = len(crm_state.get("platform_opportunities", []))
+    metrics["serpapi_searches_this_month"] = reported_serpapi_usage
+    metrics["serpapi_monthly_search_cap"] = reported_serpapi_cap
+    metrics["serpapi_app_search_cap"] = monthly_cap
+    metrics["email_ramp_daily_limit"] = daily_limit
+    metrics["email_ramp_stage"] = ramp_status["stage"]
+    metrics["email_ramp_quality_ok"] = ramp_status["quality_ok"]
+    metrics["cold_emails_sent_this_cycle"] = pitched_this_cycle
+    metrics["prospects_reviewed_this_cycle"] = prospects_reviewed_this_cycle
+    metrics["compliance_skips_this_cycle"] = compliance_skips_this_cycle
+    metrics["compliance_skip_reasons"] = compliance_skip_reasons
+    metrics["reply_emails_sent_this_cycle"] = inbound_stats["auto_replies_sent"]
+    metrics["emails_sent_this_cycle"] = pitched_this_cycle + inbound_stats["auto_replies_sent"]
+    metrics["emails_attempted_total"] = len(outreach_attempts)
+    metrics["total_reply_emails_sent"] = int(metrics.get("total_reply_emails_sent", 0) or 0) + inbound_stats["auto_replies_sent"]
+    metrics["total_mails_sent"] = sum(1 for item in outreach_attempts if isinstance(item, dict) and item.get("status") == "SENT") + metrics["total_reply_emails_sent"]
+    metrics["inbound_replies_this_cycle"] = inbound_stats["replies_processed"]
+    metrics["bounces_this_cycle"] = inbound_stats["bounces_processed"]
+    metrics["ghost_bounces_reset_this_cycle"] = ghost_bounces_reset
+
+    guard.save_crm_state(crm_state)
+    public_metrics = guard.export_public_metrics(crm_state)
+    sent_this_cycle = [
+        {"business_name": lead.get("business_name", ""), "domain": lead.get("domain", ""), "email": lead.get("email", "")}
+        for lead in leads
+        if lead.get("pitched_at") and str(lead.get("pitched_at", "")) >= cycle_started_at
+    ]
+    cycle_details = {
+        "recent_outreach": sent_this_cycle,
+        "hunted_total": len(discovered_domains),
+        "platform_opportunities": new_platform_opportunities[:5],
+        "serpapi_searches_this_month": reported_serpapi_usage,
+        "serpapi_monthly_search_cap": reported_serpapi_cap,
+        "serpapi_app_search_cap": monthly_cap,
+        "attempts_last_24h": rolling_attempts_in_last_24h(outreach_attempts),
+        "daily_attempt_limit": daily_limit,
+        "first_contact_cycle_limit": max(0, cycle_cap),
+        "email_ramp_stage": ramp_status["stage"],
+        "email_ramp_quality_ok": ramp_status["quality_ok"],
+        "email_ramp_sent_30d": ramp_status["sent_30d"],
+        "email_ramp_bounce_rate": ramp_status["bounce_rate"],
+        "email_ramp_opt_out_rate": ramp_status["opt_out_rate"],
+        "prospects_reviewed_this_cycle": prospects_reviewed_this_cycle,
+        "compliance_skips_this_cycle": compliance_skips_this_cycle,
+        "compliance_skip_reasons": compliance_skip_reasons,
+        "run_url": (
+            f"{os.getenv('GITHUB_SERVER_URL', 'https://github.com')}/"
+            f"{os.getenv('GITHUB_REPOSITORY', 'ummehiba290-dev/portfolio')}/actions/runs/{os.getenv('GITHUB_RUN_ID', '')}"
+            if os.getenv("GITHUB_RUN_ID") else ""
+        )
+    }
+    send_cycle_telemetry(public_metrics, cycle_details)
+    print(f"[*] Cycle complete | discovered: {len(leads_discovered)} | real sends: {pitched_this_cycle}")
+    return public_metrics
+
+
+class AIOS:
+    @staticmethod
+    def run():
+        return run_agency_cycle()
+
+
+AgencyAIOS = AIOS
+
+
+if __name__ == "__main__":
+    run_agency_cycle()
