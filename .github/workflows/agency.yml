@@ -1,0 +1,269 @@
+name: B2B Agency Autonomous Sales Engine
+
+on:
+  schedule:
+    - cron: '17 */2 * * *' # 12 scheduled opportunities per day; GitHub may delay scheduled runs
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Engine Execution Mode'
+        required: true
+        default: 'audit'
+        type: choice
+        options:
+          - audit
+          - preflight
+          - delivery-test
+          - production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ummehiba-autonomous-sales-engine
+  cancel-in-progress: false
+
+jobs:
+  sales-engine-cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      ENABLE_AUTONOMOUS_OUTREACH: ${{ secrets.ENABLE_AUTONOMOUS_OUTREACH }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Restore encrypted CRM state
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            agency_memory.enc
+            country_cache.json
+          key: crm-memory-main-${{ github.run_id }}
+          restore-keys: |
+            crm-memory-main-
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+      - name: Run Automated Test Suite
+        env:
+          CRM_ENCRYPTION_KEY: ${{ secrets.CRM_ENCRYPTION_KEY }}
+          AUDIT_MODE: 'true'
+        run: |
+          python -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Manual Gmail and Discord Delivery Test
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'delivery-test'
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          DISCORD_BOSS_WEBHOOK: ${{ secrets.DISCORD_BOSS_WEBHOOK }}
+          DEAL_LOCK_WEBHOOK: ${{ secrets.DEAL_LOCK_WEBHOOK }}
+          BOSS_DISCORD: ${{ secrets.BOSS_DISCORD }}
+          BOSS_DISCORD_WEBHOOK: ${{ secrets.BOSS_DISCORD_WEBHOOK }}
+        run: python delivery_test.py
+
+      - name: Run No-Send Production Preflight
+        if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'preflight'
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          SERPAPI_MONTHLY_SEARCH_CAP: ${{ vars.SERPAPI_MONTHLY_SEARCH_CAP }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY }}
+          GEMINI_MODEL: gemini-4-hydrogen
+          GEMINI_FALLBACK_MODELS: gemini-3.8-flash,gemini-3.5-flash-lite
+          GEMINI_CLIENT_DATA_ALLOWED: ${{ vars.GEMINI_CLIENT_DATA_ALLOWED }}
+          DISCORD_BOSS_WEBHOOK: ${{ secrets.DISCORD_BOSS_WEBHOOK }}
+          DEAL_LOCK_WEBHOOK: ${{ secrets.DEAL_LOCK_WEBHOOK }}
+          BOSS_DISCORD: ${{ secrets.BOSS_DISCORD }}
+          BOSS_DISCORD_WEBHOOK: ${{ secrets.BOSS_DISCORD_WEBHOOK }}
+          CRM_ENCRYPTION_KEY: ${{ secrets.CRM_ENCRYPTION_KEY }}
+          BUSINESS_POSTAL_ADDRESS: ${{ secrets.BUSINESS_POSTAL_ADDRESS }}
+          BUSINESS_POSTAL_ADDRESS_VERIFIED: ${{ vars.BUSINESS_POSTAL_ADDRESS_VERIFIED || secrets.BUSINESS_POSTAL_ADDRESS_VERIFIED }}
+          OUTREACH_APPROVED_COUNTRIES: ${{ vars.OUTREACH_APPROVED_COUNTRIES }}
+          UK_B2B_LIA_POLICY_APPROVED: ${{ vars.UK_B2B_LIA_POLICY_APPROVED }}
+          UK_B2B_LIA_REVIEWER: ${{ vars.UK_B2B_LIA_REVIEWER }}
+          UK_B2B_LIA_REVIEWED_AT: ${{ vars.UK_B2B_LIA_REVIEWED_AT }}
+          ENABLE_AUTONOMOUS_OUTREACH: ${{ secrets.ENABLE_AUTONOMOUS_OUTREACH }}
+        run: python preflight.py
+
+      - name: Reject Production Selection While Live Switch Is Disabled
+        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'production' && env.ENABLE_AUTONOMOUS_OUTREACH != 'true' }}
+        run: |
+          echo "::error::Production mode was selected, but ENABLE_AUTONOMOUS_OUTREACH is not true. No emails were sent. Keep audit mode until the no-send preflight passes."
+          exit 1
+
+      - name: Run Production Safety Preflight Before Any Live Action
+        if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'production' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true') || (github.event_name == 'schedule' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true') }}
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          SERPAPI_MONTHLY_SEARCH_CAP: ${{ vars.SERPAPI_MONTHLY_SEARCH_CAP }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY }}
+          GEMINI_MODEL: gemini-4-hydrogen
+          GEMINI_FALLBACK_MODELS: gemini-3.8-flash,gemini-3.5-flash-lite
+          GEMINI_CLIENT_DATA_ALLOWED: ${{ vars.GEMINI_CLIENT_DATA_ALLOWED }}
+          DISCORD_BOSS_WEBHOOK: ${{ secrets.DISCORD_BOSS_WEBHOOK }}
+          DEAL_LOCK_WEBHOOK: ${{ secrets.DEAL_LOCK_WEBHOOK }}
+          BOSS_DISCORD: ${{ secrets.BOSS_DISCORD }}
+          BOSS_DISCORD_WEBHOOK: ${{ secrets.BOSS_DISCORD_WEBHOOK }}
+          CRM_ENCRYPTION_KEY: ${{ secrets.CRM_ENCRYPTION_KEY }}
+          BUSINESS_POSTAL_ADDRESS: ${{ secrets.BUSINESS_POSTAL_ADDRESS }}
+          BUSINESS_POSTAL_ADDRESS_VERIFIED: ${{ vars.BUSINESS_POSTAL_ADDRESS_VERIFIED || secrets.BUSINESS_POSTAL_ADDRESS_VERIFIED }}
+          OUTREACH_APPROVED_COUNTRIES: ${{ vars.OUTREACH_APPROVED_COUNTRIES }}
+          UK_B2B_LIA_POLICY_APPROVED: ${{ vars.UK_B2B_LIA_POLICY_APPROVED }}
+          UK_B2B_LIA_REVIEWER: ${{ vars.UK_B2B_LIA_REVIEWER }}
+          UK_B2B_LIA_REVIEWED_AT: ${{ vars.UK_B2B_LIA_REVIEWED_AT }}
+          ENABLE_AUTONOMOUS_OUTREACH: ${{ secrets.ENABLE_AUTONOMOUS_OUTREACH }}
+          PREFLIGHT_ALLOW_ENABLED: 'true'
+        run: python preflight.py
+
+      - name: Execute Autonomous Sales Cycle
+        if: github.event_name != 'workflow_dispatch' || (github.event.inputs.mode != 'preflight' && github.event.inputs.mode != 'delivery-test')
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          SERPAPI_MONTHLY_SEARCH_CAP: ${{ vars.SERPAPI_MONTHLY_SEARCH_CAP }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY }}
+          GEMINI_MODEL: gemini-4-hydrogen
+          GEMINI_FALLBACK_MODELS: gemini-3.8-flash,gemini-3.5-flash-lite
+          GEMINI_CLIENT_DATA_ALLOWED: ${{ vars.GEMINI_CLIENT_DATA_ALLOWED }}
+          DISCORD_BOSS_WEBHOOK: ${{ secrets.DISCORD_BOSS_WEBHOOK }}
+          DEAL_LOCK_WEBHOOK: ${{ secrets.DEAL_LOCK_WEBHOOK }}
+          BOSS_DISCORD: ${{ secrets.BOSS_DISCORD }}
+          BOSS_DISCORD_WEBHOOK: ${{ secrets.BOSS_DISCORD_WEBHOOK }}
+          CRM_ENCRYPTION_KEY: ${{ secrets.CRM_ENCRYPTION_KEY }}
+          BUSINESS_POSTAL_ADDRESS: ${{ secrets.BUSINESS_POSTAL_ADDRESS }}
+          BUSINESS_POSTAL_ADDRESS_VERIFIED: ${{ vars.BUSINESS_POSTAL_ADDRESS_VERIFIED || secrets.BUSINESS_POSTAL_ADDRESS_VERIFIED }}
+          OUTREACH_APPROVED_COUNTRIES: ${{ vars.OUTREACH_APPROVED_COUNTRIES }}
+          UK_B2B_LIA_POLICY_APPROVED: ${{ vars.UK_B2B_LIA_POLICY_APPROVED }}
+          UK_B2B_LIA_REVIEWER: ${{ vars.UK_B2B_LIA_REVIEWER }}
+          UK_B2B_LIA_REVIEWED_AT: ${{ vars.UK_B2B_LIA_REVIEWED_AT }}
+          MAX_SENDS_PER_CYCLE: '3'
+          ENABLE_AUTONOMOUS_OUTREACH: ${{ secrets.ENABLE_AUTONOMOUS_OUTREACH }}
+          AUDIT_MODE: ${{ ((github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'production' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true') || (github.event_name == 'schedule' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true')) && 'false' || 'true' }}
+        run: |
+          if [ -z "$CRM_ENCRYPTION_KEY" ]; then
+            echo "::error::CRM_ENCRYPTION_KEY is required. Add it in GitHub Actions secrets before running the engine."
+            exit 1
+          fi
+          if [ "$AUDIT_MODE" = "false" ]; then
+            if [ "$ENABLE_AUTONOMOUS_OUTREACH" != "true" ]; then
+              echo "::error::ENABLE_AUTONOMOUS_OUTREACH must equal true before any live outreach."
+              exit 1
+            fi
+            for name in GMAIL_USER GMAIL_APP_PASSWORD SERPAPI_API_KEY GEMINI_API_KEY BUSINESS_POSTAL_ADDRESS OUTREACH_APPROVED_COUNTRIES; do
+              eval "value=\$name"
+              if [ -z "$value" ]; then
+                echo "::error::$name is required for production mode."
+                exit 1
+              fi
+            done
+            if [ -z "${DISCORD_BOSS_WEBHOOK:-}" ] && [ -z "${DEAL_LOCK_WEBHOOK:-}" ] && [ -z "${BOSS_DISCORD:-}" ] && [ -z "${BOSS_DISCORD_WEBHOOK:-}" ]; then
+              echo "::error::At least one Discord webhook secret is required for production alerts."
+              exit 1
+            fi
+          fi
+          if [ -z "${SERPAPI_API_KEY:-}" ]; then
+            echo "::notice::No search API configured. Existing CRM and inbound email processing will continue; new lead discovery is paused and no leads will be fabricated."
+          fi
+          python ai_os.py
+
+      - name: Send Discord Alert When Cycle Fails
+        if: failure()
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          DISCORD_BOSS_WEBHOOK: ${{ secrets.DISCORD_BOSS_WEBHOOK }}
+          DEAL_LOCK_WEBHOOK: ${{ secrets.DEAL_LOCK_WEBHOOK }}
+          BOSS_DISCORD: ${{ secrets.BOSS_DISCORD }}
+          BOSS_DISCORD_WEBHOOK: ${{ secrets.BOSS_DISCORD_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import urllib.request
+          import urllib.error
+
+          webhooks = []
+          for name in ("DISCORD_BOSS_WEBHOOK", "DEAL_LOCK_WEBHOOK", "BOSS_DISCORD", "BOSS_DISCORD_WEBHOOK"):
+              value = os.getenv(name, "").strip()
+              if value and value not in webhooks:
+                  webhooks.append(value)
+          if not webhooks:
+              print("Discord failure alert skipped: no webhook is configured.")
+              raise SystemExit(0)
+          payload = {
+              "content": "🚨 Ummehiba Enterprises: autonomous sales cycle FAILED. No success is being reported. Review the GitHub Actions run: " + os.getenv("RUN_URL", "")
+          }
+          for index, webhook in enumerate(webhooks, start=1):
+              # Only attempt delivery to a webhook whose credentials pass a read-only check.
+              get_request = urllib.request.Request(
+                  webhook,
+                  headers={"User-Agent": "Ummehiba-Discord-Alert/1.0"},
+                  method="GET",
+              )
+              try:
+                  with urllib.request.urlopen(get_request, timeout=8) as response:
+                      if response.status != 200:
+                          print(f"Discord webhook {index} skipped: read-only verification returned HTTP {response.status}.")
+                          continue
+              except urllib.error.HTTPError as exc:
+                  print(f"Discord webhook {index} skipped: read-only verification returned HTTP {exc.code}.")
+                  continue
+              except Exception as exc:
+                  print(f"Discord webhook {index} skipped: verification failed ({type(exc).__name__}).")
+                  continue
+
+              post_request = urllib.request.Request(
+                  webhook,
+                  data=json.dumps(payload).encode("utf-8"),
+                  headers={"Content-Type": "application/json", "User-Agent": "Ummehiba-Discord-Alert/1.0"},
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(post_request, timeout=8) as response:
+                      if response.status in (200, 204):
+                          print(f"Discord failure alert delivered (HTTP {response.status}).")
+                          raise SystemExit(0)
+                      print(f"Discord failure alert attempt {index} returned HTTP {response.status}.")
+              except urllib.error.HTTPError as exc:
+                  print(f"Discord failure alert attempt {index} rejected (HTTP {exc.code}).")
+              except Exception as exc:
+                  print(f"Discord failure alert attempt {index} failed ({type(exc).__name__}).")
+          print("Discord failure alert could not be delivered through verified configured webhooks.")
+          PY
+
+      - name: Save encrypted CRM state for the next cycle
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            agency_memory.enc
+            country_cache.json
+          key: crm-memory-main-${{ github.run_id }}
+
+      # Public metrics are deliberately not pushed from scheduled runs: this avoids
+      # concurrent commits and keeps the workflow token read-only.
+      - name: Upload Encrypted CRM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-crm-memory
+          path: agency_memory.enc
+          if-no-files-found: ignore
+          retention-days: 7
