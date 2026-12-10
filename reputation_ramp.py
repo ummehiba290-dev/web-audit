@@ -8,10 +8,11 @@ ramp-up at a hard ceiling of 15 first-contact attempts per rolling 24 hours.
 from datetime import datetime, timezone, timedelta
 
 BASE_DAILY_CAP = 6
-MAX_AUTOMATIC_DAILY_CAP = 15
+MAX_AUTOMATIC_DAILY_CAP = 36
 RAMP_TIERS = (
-    (150, 15),
-    (75, 15),
+    (500, 36),
+    (250, 24),
+    (100, 15),
     (30, 10),
 )
 
@@ -121,7 +122,7 @@ def evaluate_email_ramp(outreach_attempts, leads, now=None):
         "opt_out_rate": round(opt_out_rate, 4),
         "quality_ok": quality_ok,
         "automatic_ceiling": MAX_AUTOMATIC_DAILY_CAP,
-        "note": "50/day remains gated until authenticated complaint/reputation telemetry is integrated.",
+        "note": "36/day is the hard ceiling; staged ramp requires sustained low bounce and opt-out rates. Authenticated complaint telemetry is not integrated, so do not treat this as a deliverability guarantee.",
     }
 
 
