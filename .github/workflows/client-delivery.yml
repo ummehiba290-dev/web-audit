@@ -26,7 +26,7 @@ jobs:
     env:
       CLIENT_REQUIREMENTS: ${{ inputs.client_requirements }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY }}
-      GEMINI_MODEL: gemini-1.5-flash
+      GEMINI_MODEL: gemini-3.8-flash
       GEMINI_FALLBACK_MODELS: gemini-3.8-flash,gemini-3.5-flash-lite
       REQUIRE_AI_GENERATION: 'true'
     steps:
