@@ -1,0 +1,49 @@
+name: Global Web Audit Engine (Manual - Safe Mode)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_diagnostics:
+        description: "Run diagnostics only (no emails, replies, or external notifications)"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: global-web-audit-engine
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: inputs.confirm_diagnostics == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          token: ${{ github.token }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+      - name: Run global diagnostics only
+        run: python audit_hunter.py --targets audit_targets.txt
+      - name: Commit audit state
+        run: |
+          if ! git diff --quiet -- audited_history.json audit_replied_threads.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add audited_history.json audit_replied_threads.json
+            git commit -m "chore: persist global website audit state"
+            git push
+          else
+            echo "No audit state changes to commit."
+          fi
