@@ -7,6 +7,7 @@ from crypto_checkout import (
     PAYMENT_CURRENCY,
     canonical_ipn_body,
     normalize_email,
+    normalize_target_url,
     package_price,
     validate_finished_payment,
     verify_ipn_signature,
@@ -24,6 +25,14 @@ class TestCryptoCheckout(unittest.TestCase):
         self.assertTrue(verify_ipn_signature(payload, signature, secret))
         self.assertFalse(verify_ipn_signature(payload, signature, "wrong-secret"))
         self.assertFalse(verify_ipn_signature(payload, "00", secret))
+
+    def test_public_target_url_validation(self):
+        self.assertEqual(normalize_target_url("example.com"), "https://example.com")
+        self.assertEqual(normalize_target_url("https://www.example.com/path"), "https://www.example.com/path")
+        for value in ("http://localhost", "http://127.0.0.1", "file:///etc/passwd", "https://user:pass@example.com"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    normalize_target_url(value)
 
     def test_email_and_fixed_package_allowlist(self):
         self.assertEqual(normalize_email(" Client@Example.com "), "client@example.com")
