@@ -156,6 +156,7 @@ def _create_checkout(payload, remote_ip):
             raise RuntimeError("Payment provider did not return a valid hosted invoice.")
         _supabase("PATCH", "client_orders", {
             "provider_invoice_id": invoice_id,
+            "invoice_url": invoice_url,
             "payment_status": "WAITING",
         }, query="order_id=eq." + urllib.parse.quote(order_id, safe=""))
         return {"ok": True, "order_id": order_id, "invoice_url": invoice_url,
