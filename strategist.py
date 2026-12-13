@@ -8,11 +8,11 @@ from ai_gateway import generate_text
 def assert_no_phone_or_whatsapp(text: str) -> None:
     """Fail closed if outbound copy contains a phone number or WhatsApp reference."""
     value = str(text or "")
-    if re.search(r"(?i)whats\\s*app|wa\\.me|api\\.whatsapp", value):
+    if re.search(r"(?i)whats\s*app|wa\.me|api\.whatsapp", value):
         raise ValueError("outbound copy contains a WhatsApp reference")
     # Require at least nine digits so prices, years and ordinary short metrics
     # are not mistaken for telephone numbers.
-    if re.search(r"(?<!\\w)(?:\\+\\d{1,3}[\\s().-]?)?(?:\\d[\\s().-]?){8,14}\\d(?!\\w)", value):
+    if re.search(r"(?<!\w)(?:\+\d{1,3}[\s().-]?)?(?:\d[\s().-]?){8,14}\d(?!\w)", value):
         raise ValueError("outbound copy contains a phone-number-like sequence")
 
 
