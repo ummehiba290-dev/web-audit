@@ -1,0 +1,234 @@
+"""Vercel serverless endpoint for hosted USDT-BEP20 checkout and NOWPayments IPN.
+
+Required server-side environment variables:
+NOWPAYMENTS_API_KEY, NOWPAYMENTS_IPN_SECRET, SUPABASE_URL,
+SUPABASE_SERVICE_ROLE_KEY, CRYPTO_WEBHOOK_URL, CHECKOUT_ALLOWED_ORIGIN,
+TURNSTILE_SECRET_KEY. Never expose these to browser code.
+"""
+import json
+import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from decimal import Decimal
+from http.server import BaseHTTPRequestHandler
+
+from crypto_checkout import (
+    PAYMENT_CURRENCY,
+    normalize_email,
+    package_price,
+    validate_finished_payment,
+    verify_ipn_signature,
+)
+
+
+def _json_response(handler, status, payload):
+    body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    handler.send_response(status)
+    handler.send_header("Content-Type", "application/json; charset=utf-8")
+    handler.send_header("Cache-Control", "no-store")
+    handler.send_header("X-Content-Type-Options", "nosniff")
+    origin = os.getenv("CHECKOUT_ALLOWED_ORIGIN", "").strip()
+    request_origin = handler.headers.get("Origin", "")
+    if origin and request_origin == origin:
+        handler.send_header("Access-Control-Allow-Origin", origin)
+        handler.send_header("Vary", "Origin")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+def _read_json(handler):
+    try:
+        length = int(handler.headers.get("Content-Length", "0"))
+    except ValueError:
+        raise ValueError("Invalid request length.")
+    if length < 2 or length > 16000:
+        raise ValueError("Request body size is invalid.")
+    raw = handler.rfile.read(length)
+    value = json.loads(raw.decode("utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError("JSON object required.")
+    return value
+
+
+def _request_json(url, method="GET", payload=None, headers=None, timeout=15):
+    data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    request_headers = {"Accept": "application/json", "User-Agent": "UmmehibaCryptoCheckout/1.0"}
+    if data is not None:
+        request_headers["Content-Type"] = "application/json"
+    request_headers.update(headers or {})
+    request = urllib.request.Request(url, data=data, headers=request_headers, method=method)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        raw = response.read(256000)
+        if response.status < 200 or response.status >= 300:
+            raise RuntimeError("Upstream provider returned a non-success response.")
+        parsed = json.loads(raw.decode("utf-8"))
+        if not isinstance(parsed, (dict, list)):
+            raise RuntimeError("Upstream provider response was invalid.")
+        return parsed
+
+
+def _supabase(method, resource, payload=None, query="", prefer="return=representation"):
+    base = os.getenv("SUPABASE_URL", "").rstrip("/")
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    if not base or not key:
+        raise RuntimeError("Payment database is not configured.")
+    url = base + "/rest/v1/" + resource + (("?" + query) if query else "")
+    headers = {
+        "apikey": key,
+        "Authorization": "Bearer " + key,
+        "Prefer": prefer,
+    }
+    return _request_json(url, method=method, payload=payload, headers=headers)
+
+
+def _verify_turnstile(token, remote_ip=""):
+    secret = os.getenv("TURNSTILE_SECRET_KEY", "")
+    if not secret or not token:
+        return False
+    form = urllib.parse.urlencode({"secret": secret, "response": token, "remoteip": remote_ip}).encode()
+    request = urllib.request.Request(
+        "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+        data=form,
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            result = json.loads(response.read(16000).decode("utf-8"))
+        return bool(result.get("success"))
+    except Exception:
+        return False
+
+
+def _create_checkout(payload, remote_ip):
+    if payload.get("website"):
+        raise ValueError("Request rejected.")
+    if not _verify_turnstile(str(payload.get("turnstile_token", "")), remote_ip):
+        raise PermissionError("Please complete the security check and try again.")
+    email = normalize_email(payload.get("email"))
+    package_code = str(payload.get("package", "")).strip().upper()
+    price = package_price(package_code)
+    api_key = os.getenv("NOWPAYMENTS_API_KEY", "")
+    callback = os.getenv("CRYPTO_WEBHOOK_URL", "")
+    if not api_key or not callback.startswith("https://"):
+        raise RuntimeError("Crypto checkout is not enabled yet.")
+
+    order_id = str(uuid.uuid4())
+    _supabase("POST", "crypto_orders", {
+        "id": order_id,
+        "client_email": email,
+        "package_code": package_code,
+        "amount_usd": str(price),
+        "status": "CREATING",
+        "payment_network": "BEP20",
+        "payment_currency": PAYMENT_CURRENCY,
+    })
+    try:
+        invoice = _request_json(
+            "https://api.nowpayments.io/v1/invoice",
+            method="POST",
+            payload={
+                "price_amount": str(price),
+                "price_currency": "usd",
+                "pay_currency": PAYMENT_CURRENCY,
+                "ipn_callback_url": callback,
+                "order_id": order_id,
+                "order_description": "Ummehiba Enterprises " + package_code.replace("_", " ").title(),
+                "is_fixed_rate": True,
+                "is_fee_paid_by_user": True,
+            },
+            headers={"x-api-key": api_key},
+        )
+        invoice_id = str(invoice.get("id", "")).strip()
+        invoice_url = str(invoice.get("invoice_url", "")).strip()
+        if not invoice_id or not invoice_url.startswith("https://"):
+            raise RuntimeError("Payment provider did not return a valid hosted invoice.")
+        _supabase("PATCH", "crypto_orders", {
+            "provider_invoice_id": invoice_id,
+            "invoice_url": invoice_url,
+            "status": "AWAITING_PAYMENT",
+        }, query="id=eq." + order_id)
+        return {"ok": True, "order_id": order_id, "invoice_url": invoice_url,
+                "amount_usd": str(price), "asset": "USDT", "network": "BEP20"}
+    except Exception:
+        _supabase("PATCH", "crypto_orders", {"status": "PAYMENT_SETUP_FAILED"},
+                  query="id=eq." + order_id)
+        raise
+
+
+def _process_ipn(payload, signature):
+    secret = os.getenv("NOWPAYMENTS_IPN_SECRET", "")
+    if not verify_ipn_signature(payload, signature, secret):
+        raise PermissionError("Invalid payment notification signature.")
+    payment_id = str(payload.get("payment_id", "")).strip()
+    if not payment_id.isdigit():
+        raise ValueError("Invalid payment reference.")
+    api_key = os.getenv("NOWPAYMENTS_API_KEY", "")
+    if not api_key:
+        raise RuntimeError("Payment verification is not configured.")
+    verified = _request_json(
+        "https://api.nowpayments.io/v1/payment/" + urllib.parse.quote(payment_id, safe=""),
+        headers={"x-api-key": api_key},
+    )
+    order_id = str(verified.get("order_id", "")).strip()
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", order_id):
+        raise ValueError("Payment has no valid merchant order reference.")
+    rows = _supabase("GET", "crypto_orders", query="id=eq." + order_id + "&select=id,amount_usd,status,provider_payment_id")
+    if not isinstance(rows, list) or len(rows) != 1:
+        raise ValueError("Order was not found.")
+    order = rows[0]
+    valid, reason = validate_finished_payment(order, verified)
+    if not valid:
+        # Non-final states are acknowledged but never fulfilled. Mismatches remain for manual review.
+        if reason == "payment_not_finished":
+            return {"ok": True, "status": "PENDING"}
+        raise ValueError("Payment verification failed: " + reason)
+    tx_id = str(verified.get("payin_hash", "") or verified.get("outcome_hash", "") or "")
+    _supabase("POST", "rpc/mark_crypto_order_paid", {
+        "p_order_id": order_id,
+        "p_payment_id": payment_id,
+        "p_tx_id": tx_id[:200],
+    })
+    return {"ok": True, "status": "PAID_VERIFIED", "order_id": order_id}
+
+
+class handler(BaseHTTPRequestHandler):
+    def do_OPTIONS(self):
+        origin = os.getenv("CHECKOUT_ALLOWED_ORIGIN", "").strip()
+        self.send_response(204)
+        if origin and self.headers.get("Origin", "") == origin:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header("Vary", "Origin")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.end_headers()
+
+    def do_POST(self):
+        try:
+            payload = _read_json(self)
+            if payload.get("action") == "create":
+                origin = os.getenv("CHECKOUT_ALLOWED_ORIGIN", "").strip()
+                if not origin or self.headers.get("Origin", "") != origin:
+                    raise PermissionError("Checkout origin is not allowed.")
+                result = _create_checkout(payload, self.client_address[0] if self.client_address else "")
+                _json_response(self, 201, result)
+                return
+            result = _process_ipn(payload, self.headers.get("x-nowpayments-sig", ""))
+            _json_response(self, 200, result)
+        except PermissionError as exc:
+            _json_response(self, 403, {"ok": False, "error": str(exc)})
+        except (ValueError, json.JSONDecodeError) as exc:
+            _json_response(self, 400, {"ok": False, "error": str(exc)})
+        except Exception as exc:
+            # Do not log credentials, request bodies, payment addresses, or client data.
+            print("[CRYPTO CHECKOUT] Request failed: " + type(exc).__name__)
+            _json_response(self, 503, {"ok": False, "error": "Payment service temporarily unavailable."})
+
+    def log_message(self, format, *args):
+        # Avoid logging request data or query strings that may contain identifiers.
+        print("[CRYPTO CHECKOUT] HTTP request processed.")
