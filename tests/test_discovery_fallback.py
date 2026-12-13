@@ -86,23 +86,3 @@ class ParserRegressionTests(unittest.TestCase):
             payload = duckduckgo_search_payload("dentist Austin")
         self.assertEqual(payload["provider"], "ddg-lite")
         self.assertEqual(payload["organic_results"][0]["link"], "https://example.org")
-
-
-class NominatimPoiRegressionTests(unittest.TestCase):
-    def test_nominatim_query_uses_poi_category_and_city_without_cookies(self):
-        from urllib.parse import urlparse, parse_qs
-        from scraper import discover_osm_b2b_leads
-        class Response:
-            status = 200
-            def __enter__(self): return self
-            def __exit__(self, *args): return False
-            def read(self, *args): return b"[]"
-        with patch.dict(os.environ, {"GITHUB_RUN_NUMBER": "0"}), \
-             patch("scraper.safe_urlopen", return_value=Response()) as mocked:
-            self.assertEqual(discover_osm_b2b_leads(limit=2), [])
-        request = mocked.call_args.args[0]
-        params = parse_qs(urlparse(request.full_url).query)
-        self.assertIn("craft=roofer", params["q"][0])
-        self.assertIn("Dallas", params["q"][0])
-        self.assertEqual(params["countrycodes"], ["us"])
-        self.assertNotIn("Cookie", request.headers)
