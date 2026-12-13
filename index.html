@@ -123,7 +123,7 @@
         <div class="glass rounded-2xl p-8 border border-slate-700 flex flex-col justify-between">
           <div>
             <span class="text-xs font-bold uppercase px-3 py-1 rounded-full bg-slate-800 text-emerald-400">Scoped After Technical Review</span>
-            <h3 class="text-2xl font-bold text-white mt-4">Speed, SEO & Core Vitals Fix</h3>
+            <h3 class="text-2xl font-bold text-white mt-4">Core Speed & SEO Fix</h3>
             <div class="text-4xl font-extrabold text-white my-4">$199 <span class="text-sm font-normal text-slate-400">/ one-time</span></div>
             <ul class="space-y-3 text-sm text-slate-300 mb-8">
               <li>✅ Performance improvements scoped to measured findings</li>
@@ -141,7 +141,7 @@
           <div class="absolute -top-3 right-6 bg-emerald-500 text-slate-950 text-xs font-extrabold px-3 py-1 rounded-full">MOST POPULAR</div>
           <div>
             <span class="text-xs font-bold uppercase px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300">Complete Modernization</span>
-            <h3 class="text-2xl font-bold text-white mt-4">Next.js Rebuild + 24/7 AI Agent</h3>
+            <h3 class="text-2xl font-bold text-white mt-4">Growth & AI Suite</h3>
             <div class="text-4xl font-extrabold text-emerald-400 my-4">$499 <span class="text-sm font-normal text-slate-400">/ one-time</span></div>
             <ul class="space-y-3 text-sm text-slate-300 mb-8">
               <li>✅ Everything in the $199 Speed & SEO Optimization</li>
@@ -150,7 +150,7 @@
               <li>✅ Hosting and third-party costs disclosed before work begins</li>
             </ul>
           </div>
-          <button onclick="openOrderModal('Complete Next.js Rebuild + 24/7 AI Suite ($499)')" class="w-full py-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition shadow-lg">
+          <button onclick="openOrderModal('Growth & AI Suite ($499)')" class="w-full py-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition shadow-lg">
             Deploy Full Upgrade + AI ($499) →
           </button>
         </div>
@@ -292,7 +292,7 @@
     }
 
     // Configure these public values after deploying the API and registering Turnstile.
-    window.UMMEHIBA_CHECKOUT_API = window.UMMEHIBA_CHECKOUT_API || '/api/create-order';
+    window.UMMEHIBA_CHECKOUT_API = '/api/create-order';
     const turnstileSiteKey = document.getElementById('turnstileWidget').dataset.sitekey;
     let turnstileWidgetId = null;
     function renderCheckoutTurnstile() {
