@@ -142,7 +142,7 @@ class EmailCommander:
         body_text = "\n".join(clean_lines).rstrip()
         canonical_footer = (
             "\n\nThis is an advertisement from Ummehiba Enterprises."
-            "\nBusiness mailing address: " + postal_address
+            "\nBusiness mailing address: " + postal_address +
             "\nTo stop receiving marketing emails, reply STOP. We will suppress further outreach."
         )
         body_text = body_text + canonical_footer
