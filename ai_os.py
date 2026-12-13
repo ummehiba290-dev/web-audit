@@ -9,7 +9,7 @@ from scraper import discover_verified_leads, extract_actual_domain, get_serpapi_
 from researcher import audit_website
 from strategist import generate_pitch, generate_deal_closer_reply
 from commander import EmailCommander
-from boardroom import notify_boss_payment_intent, send_cycle_telemetry
+from boardroom import send_cycle_telemetry
 from compliance import check_outreach_compliance
 from platform_hunter import discover_platform_opportunities
 from reputation_ramp import evaluate_email_ramp, rolling_attempts_in_last_24h, reconcile_ghost_bounces
@@ -114,20 +114,14 @@ def classify_inbound_intent(reply_text: str, subject: Optional[str] = None, body
 def process_inbound_reply(lead: dict, reply_text: str) -> Dict[str, Any]:
     intent = classify_inbound_intent(reply_text)
     if intent == "PAYMENT_INTENT":
-        # A payment/invoice question is not automatically an accepted deal.
+        # A sales inquiry is CRM activity, never evidence of a received payment.
         deal_accepted = has_explicit_deal_acceptance(reply_text)
-        alerted = notify_boss_payment_intent(
-            client_email=lead.get("email", "unknown"),
-            amount="Not specified by client",
-            package="Scope and price require human confirmation",
-            message=reply_text,
-        )
         return {
             "intent": intent,
             "deal_accepted": deal_accepted,
             "new_status": "DEAL_ACCEPTED_AWAITING_PAYMENT" if deal_accepted else "PAYMENT_QUERY_REQUIRES_HUMAN",
-            "boss_alerted": alerted,
-            "action": "BOSS_RED_ALERT" if alerted else "BOSS_ALERT_DELIVERY_FAILED",
+            "boss_alerted": False,
+            "action": "CRM_NOTIFICATION_ONLY",
         }
     if intent == "OPT_OUT":
         return {"intent": intent, "new_status": "OPTED_OUT", "boss_alerted": False, "action": "SUPPRESS"}
