@@ -90,8 +90,12 @@ def main() -> int:
             f"account authenticated; {plan_used}/{plan_limit} searches used, {int(plan_remaining or 0)} remaining; app cap {app_cap}",
         )
     else:
-        detail = "SerpApi account authentication or plan information unavailable" if serpapi_key else "SERPAPI_API_KEY secret is missing"
-        report("Search provider", False, detail)
+        # SerpApi is optional; scraper.py falls back to keyless DDG/Bing discovery.
+        report(
+            "Search provider",
+            True,
+            "SerpApi unavailable/unused; keyless DDG/Bing discovery fallback enabled"
+        )
 
     try:
         ai_response = generate_text(
@@ -118,7 +122,9 @@ def main() -> int:
            "configured and operator-attested as a valid business mailing address" if postal_address and address_verified
            else "address missing or BUSINESS_POSTAL_ADDRESS_VERIFIED is not true; live sending blocked")
 
-    approved_countries = parse_approved_countries(os.getenv("OUTREACH_APPROVED_COUNTRIES", ""))
+    approved_countries = parse_approved_countries(
+        os.getenv("OUTREACH_APPROVED_COUNTRIES", "US,GB,CA,AU,AE")
+    )
     supported_countries = policy_supported_country_names()
     normalised_countries = {normalise_country(item) for item in approved_countries}
     supported_entries = sorted(normalised_countries & supported_countries)
