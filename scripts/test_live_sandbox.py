@@ -23,18 +23,22 @@ opt-ins are intentional safeguards; do not remove them to force a run.
 """
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import re
 import smtplib
 import sys
 import time
-import uuid
 from email.message import EmailMessage
 from email.utils import make_msgid
 from pathlib import Path
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+_ACTIVE_ORDER_ID = None
 
 from fulfillment.worker import pagespeed_scan, build_optimization_zip
 
@@ -159,7 +163,23 @@ def smtp_send_with_250(zip_path: Path, report: dict) -> tuple[str, int, str]:
     return message_id, data_code, data_reply.decode("utf-8", "replace")
 
 
+def _release_unfinished_order() -> None:
+    if _ACTIVE_ORDER_ID:
+        try:
+            rpc("release_client_order_for_retry", {
+                "p_id": _ACTIVE_ORDER_ID,
+                "p_error_code": "sandbox_script_incomplete",
+            })
+            log("Cleanup", "Unfinished sandbox lease returned to RETRY.")
+        except Exception:
+            log("Cleanup", "Could not release sandbox lease; database lease expiry will permit recovery.")
+
+
+atexit.register(_release_unfinished_order)
+
+
 def main() -> int:
+    global _ACTIVE_ORDER_ID
     project_ref = assert_sandbox_target()
     log("Sandbox project ref", project_ref)
     log("Target URL", TARGET_URL)
@@ -187,6 +207,7 @@ def main() -> int:
     order_uuid = order.get("id")
     if not order_uuid:
         raise RuntimeError("Inserted sandbox order has no database UUID.")
+    _ACTIVE_ORDER_ID = order_uuid
     log("Synthetic order", order_id)
     log("Synthetic sandbox TxID (NOT provider-verified)", txid)
     log("Initial database state", {
@@ -240,6 +261,7 @@ def main() -> int:
     if final.get("delivery_status") != "DELIVERED" or final.get("delivery_message_id") != message_id:
         raise RuntimeError("Database read-back did not confirm DELIVERED and matching Message-ID.")
 
+    _ACTIVE_ORDER_ID = None
     log("Final database state", final)
     log("RESULT", "PASS — sandbox fulfillment path verified; no production flags were changed.")
     return 0
