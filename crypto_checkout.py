@@ -115,11 +115,12 @@ def normalize_target_url(value):
             raise ValueError
         try:
             address = ipaddress.ip_address(host)
-            if not address.is_global:
-                raise ValueError
         except ValueError:
             if re.fullmatch(r"[0-9.]+", host):
                 raise
+        else:
+            if not address.is_global:
+                raise ValueError
         if any(ord(ch) < 32 for ch in raw):
             raise ValueError
         return candidate
