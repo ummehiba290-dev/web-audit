@@ -56,7 +56,7 @@ update public.client_orders
        delivery_lease_until=null, delivery_error_code='legacy_order_requires_reverification'
  where payment_status <> 'REVIEW' or delivery_status <> 'NOT_QUEUED';
 
-do $ begin
+do $$ begin
     if not exists (select 1 from pg_constraint where conname='client_orders_payment_status_allowed') then
         alter table public.client_orders add constraint client_orders_payment_status_allowed
         check (payment_status in ('PENDING','WAITING','CONFIRMING','PAID','PARTIALLY_PAID','EXPIRED','FAILED','REFUNDED','REVIEW')) not valid;
@@ -87,7 +87,7 @@ do $ begin
         alter table public.client_orders add constraint client_orders_target_url_length_guard
         check (length(target_url) between 8 and 2048) not valid;
     end if;
-end $;
+end $$;
 
 create unique index if not exists client_orders_provider_payment_id_uidx
     on public.client_orders(provider_payment_id) where provider_payment_id is not null;
