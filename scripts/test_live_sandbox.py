@@ -115,10 +115,10 @@ def assert_sandbox_target() -> str:
 
 
 def ensure_queue_empty() -> None:
-    # claim_next_client_order() claims the oldest eligible row without an ID
-    # argument. Refuse to run if any other PAID queue/lease row could be claimed.
+    # Only sandbox-prefixed rows are relevant to the sandbox queue.
     query = (
         "client_orders?select=id,order_id,delivery_status"
+        "&order_id=like.SANDBOX-TEST-*"
         "&payment_status=eq.PAID"
         "&delivery_status=in.(QUEUED,RETRY,PROCESSING)"
         "&limit=10"
@@ -225,10 +225,11 @@ def main() -> int:
         "delivery_status": order.get("delivery_status"),
     })
 
-    claimed_result = rpc("claim_next_client_order")
+    claimed_result = rpc("claim_next_sandbox_client_order")
     claimed = claimed_result[0] if isinstance(claimed_result, list) and claimed_result else claimed_result
-    if not isinstance(claimed, dict) or claimed.get("id") != order_uuid:
-        raise RuntimeError("Atomic queue claim did not return this isolated sandbox order.")
+    if (not isinstance(claimed, dict) or claimed.get("id") != order_uuid
+            or not str(claimed.get("order_id", "")).startswith("SANDBOX-")):
+        raise RuntimeError("Atomic sandbox-only queue claim did not return this isolated test order.")
     if claimed.get("delivery_status") != "PROCESSING":
         raise RuntimeError("Claimed order did not transition to PROCESSING.")
     log("Queue claim", {"order_id": order_id, "delivery_status": claimed.get("delivery_status")})
