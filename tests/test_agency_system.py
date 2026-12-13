@@ -641,9 +641,7 @@ class TestAgencyParityFixes(unittest.TestCase):
     }, clear=False)
     def test_live_sends_are_spaced_by_120_seconds(self):
         cmd = EmailCommander(audit_mode=False, user="ummehiba290@gmail.com", password="test")
-        with patch("commander.smtplib.SMTP_SSL") as mocked_smtp, \\
-             patch("commander.time.monotonic", side_effect=[100.0, 150.0, 270.0]), \\
-             patch("commander.time.sleep") as mocked_sleep:
+        with patch("commander.smtplib.SMTP_SSL") as mocked_smtp, patch("commander.time.monotonic", side_effect=[100.0, 150.0, 270.0]), patch("commander.time.sleep") as mocked_sleep:
             smtp = mocked_smtp.return_value.__enter__.return_value
             self.assertTrue(cmd.dispatch_cold_email("one@example.com", "One", "First"))
             self.assertTrue(cmd.dispatch_cold_email("two@example.com", "Two", "Second"))
