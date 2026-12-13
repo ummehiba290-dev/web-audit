@@ -82,7 +82,7 @@ def build_optimization_zip(url, report, output_path):
     # Many small/static sites use inline CSS and JavaScript instead of same-origin
     # .css/.js files. Include those real page assets in the bundle as well.
     inline_css_index = 0
-    for match in re.finditer(r"<style\\b[^>]*>([\\s\\S]*?)</style\\s*>", html, re.IGNORECASE):
+    for match in re.finditer(r"<style\b[^>]*>([\s\S]*?)</style\s*>", html, re.IGNORECASE):
         source = match.group(1)
         if source.strip():
             optimized = minify_css(source)
@@ -92,11 +92,11 @@ def build_optimization_zip(url, report, output_path):
             inline_css_index += 1
 
     inline_js_index = 0
-    for match in re.finditer(r"<script\\b([^>]*)>([\\s\\S]*?)</script\\s*>", html, re.IGNORECASE):
+    for match in re.finditer(r"<script\b([^>]*)>([\s\S]*?)</script\s*>", html, re.IGNORECASE):
         attrs, source = match.group(1), match.group(2)
-        if re.search(r"\\bsrc\\s*=", attrs, re.IGNORECASE) or not source.strip():
+        if re.search(r"\bsrc\s*=", attrs, re.IGNORECASE) or not source.strip():
             continue
-        type_match = re.search(r"""\\btype\\s*=\\s*["']?([^\\s"' >]+)""", attrs, re.IGNORECASE)
+        type_match = re.search(r"""\btype\s*=\s*["']?([^\s"' >]+)""", attrs, re.IGNORECASE)
         script_type = type_match.group(1).lower() if type_match else "text/javascript"
         if script_type not in ("text/javascript", "application/javascript", "module"):
             continue
