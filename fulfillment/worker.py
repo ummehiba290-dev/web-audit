@@ -230,7 +230,7 @@ def execute_fulfillment_queue():
     with tempfile.TemporaryDirectory(prefix="ummehiba-delivery-") as work:
         # Bound each run; the database RPC uses SKIP LOCKED and a lease to prevent
         # concurrent scheduled workers from claiming the same order.
-        for _ in range(5):
+        for _ in range(2):
             claimed = _supabase_rpc(base, key, "claim_next_client_order")
             if not claimed:
                 break
