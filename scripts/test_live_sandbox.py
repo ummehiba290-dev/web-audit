@@ -37,6 +37,7 @@ from email.utils import make_msgid
 from pathlib import Path
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
@@ -232,7 +233,29 @@ def main() -> int:
         raise RuntimeError("Claimed order did not transition to PROCESSING.")
     log("Queue claim", {"order_id": order_id, "delivery_status": claimed.get("delivery_status")})
 
-    report = pagespeed_scan(TARGET_URL, os.getenv("PAGESPEED_API_KEY"))
+    try:
+        report = pagespeed_scan(TARGET_URL, os.getenv("PAGESPEED_API_KEY"))
+        report["scan_status"] = "COMPLETED"
+    except HTTPError as exc:
+        if exc.code != 429:
+            raise
+        # PageSpeed is optional for this fulfillment-path smoke test. A public
+        # API quota/rate limit must not prevent ZIP creation and email delivery.
+        report = {
+            "url": TARGET_URL,
+            "final_url": TARGET_URL,
+            "strategy": "mobile",
+            "performance_score": None,
+            "seo_score": None,
+            "lcp": None,
+            "ttfb": None,
+            "seo_issues": [],
+            "source": "Google PageSpeed Insights",
+            "scan_status": "UNAVAILABLE",
+            "scan_error": "HTTP 429: PageSpeed API rate limit/quota exceeded",
+        }
+        log("PageSpeed warning", report["scan_error"] + "; continuing fulfillment test without PSI scores.")
+    log("PageSpeed status", report.get("scan_status"))
     log("Performance Score", report.get("performance_score"))
     log("SEO Score", report.get("seo_score"))
     log("LCP", report.get("lcp"))
