@@ -116,8 +116,12 @@ def _create_checkout(payload, remote_ip):
     price = package_price(package_code)
     api_key = os.getenv("NOWPAYMENTS_API_KEY", "")
     callback = os.getenv("CRYPTO_WEBHOOK_URL", "")
+    if os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() != "true":
+        raise RuntimeError("Live checkout is disabled pending production verification.")
+    if os.getenv("FULFILLMENT_WORKER_READY", "").strip().lower() != "true":
+        raise RuntimeError("Checkout is disabled until the real fulfillment worker passes end-to-end tests.")
     if not api_key or not callback.startswith("https://"):
-        raise RuntimeError("Crypto checkout is not enabled yet.")
+        raise RuntimeError("Crypto checkout is not configured yet.")
 
     order_id = str(uuid.uuid4())
     _supabase("POST", "crypto_orders", {
