@@ -31,7 +31,17 @@ class RealFulfillmentTests(unittest.TestCase):
             result=build_optimization_zip("https://example.com/",{"performance_score":72},out)
             self.assertEqual(result["assets_optimized"],1)
             with zipfile.ZipFile(out) as z:
-                self.assertIn("audit/report.json",z.namelist())
-                self.assertIn("schema/website.jsonld",z.namelist())
-                self.assertEqual(z.read("optimized/css/0-x.css").decode(),".a{color:red;}")
+                self.assertEqual(
+                    set(z.namelist()),
+                    {
+                        "audit_report.json",
+                        "audit_summary.html",
+                        "optimized_styles.css",
+                        "schema_structured_data.json",
+                        "implementation_guide.txt",
+                    },
+                )
+                self.assertIn(".a{color:red;}", z.read("optimized_styles.css").decode())
+                self.assertIn('"@type": "WebSite"', z.read("schema_structured_data.json").decode())
+                self.assertNotIn("javascript", " ".join(z.namelist()).lower())
 if __name__=="__main__": unittest.main()
