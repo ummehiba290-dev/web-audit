@@ -66,7 +66,7 @@ def _request_json(url, method="GET", payload=None, headers=None, timeout=15):
         if response.status < 200 or response.status >= 300:
             raise RuntimeError("Upstream provider returned a non-success response.")
         parsed = json.loads(raw.decode("utf-8"))
-        if not isinstance(parsed, dict):
+        if not isinstance(parsed, (dict, list)):
             raise RuntimeError("Upstream provider response was invalid.")
         return parsed
 
@@ -187,7 +187,7 @@ def _process_ipn(payload, signature):
         if reason == "payment_not_finished":
             return {"ok": True, "status": "PENDING"}
         raise ValueError("Payment verification failed: " + reason)
-    tx_id = str(verified.get(" purchase_id", "") or verified.get("outcome_extra_id", "") or "")
+    tx_id = str(verified.get("payin_hash", "") or verified.get("outcome_hash", "") or "")
     _supabase("POST", "rpc/mark_crypto_order_paid", {
         "p_order_id": order_id,
         "p_payment_id": payment_id,
