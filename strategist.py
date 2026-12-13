@@ -50,7 +50,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         "we do not assume that every project fits a fixed package.\n\n"
         "If a website or software project is on your roadmap, reply with the outcome you want to achieve. "
         "We can then clarify the requirements and prepare a written scope and quotation.\n\n"
-        "Portfolio: https://ummehiba290-dev.github.io/portfolio/\n\n"
+        "Portfolio: https://ummehiba290-dev.github.io/web-audit/\n\n"
         "This email is a business solicitation/advertisement.\n"
         f"Business postal address: {postal_address}\n\n"
         "Best regards,\n"
@@ -101,7 +101,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
             if len(ai_subject) > 120 or len(ai_body) > 1300 or len(ai_body.split()) > 125:
                 raise ValueError("draft exceeds subject/body length limits")
             canonical_email = "ummehiba290@gmail.com"
-            canonical_portfolio = "https://ummehiba290-dev.github.io/portfolio/"
+            canonical_portfolio = "https://ummehiba290-dev.github.io/web-audit/"
             allowed_domains = {"ummehiba290-dev.github.io", domain.lower().removeprefix("www.")}
             identity_text = ai_subject + "\n" + ai_body
             found_emails = re.findall(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+[.][A-Z]{2,}", identity_text, re.I)
@@ -133,7 +133,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
             footer = (
                 "\n\nUmmehiba Enterprises | Software & Automation"
                 "\nummehiba290@gmail.com"
-                "\nPortfolio: https://ummehiba290-dev.github.io/portfolio/"
+                "\nPortfolio: https://ummehiba290-dev.github.io/web-audit/"
                 "\nThis email is a business solicitation/advertisement."
             )
             if postal_address:
@@ -192,7 +192,7 @@ def generate_deal_closer_reply(client_message: str, lead_info: dict, intent: str
             "and AI-assisted workflows.\n\n"
             "To recommend the right approach, please share the main outcome you need, any essential integrations, "
             "and your preferred delivery timeframe. We will use that to prepare a clear scope and quotation.\n\n"
-            "Portfolio: https://ummehiba290-dev.github.io/portfolio/\n\n"
+            "Portfolio: https://ummehiba290-dev.github.io/web-audit/\n\n"
             "Best regards,\nUmmehiba Enterprises\n"
             "ummehiba290@gmail.com"
         )
