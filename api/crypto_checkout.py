@@ -94,7 +94,7 @@ def _verify_turnstile(token, remote_ip=""):
         test_mode = os.getenv("CHECKOUT_TEST_MODE", "").strip().lower() == "true"
         vercel_env = os.getenv("VERCEL_ENV", "").strip().lower()
         live_checkout = os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() == "true"
-        return test_mode and vercel_env in ("", "development", "preview") and not live_checkout
+        return test_mode and vercel_env in ("development", "preview") and not live_checkout
     if not token:
         return False
     form = urllib.parse.urlencode({"secret": secret, "response": token, "remoteip": remote_ip}).encode()
