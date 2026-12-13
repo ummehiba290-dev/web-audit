@@ -183,8 +183,8 @@
           <input type="text" id="modalDomain" required placeholder="yourcompany.com" class="w-full px-4 py-3 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm" />
         </div>
         <div id="customAmountWrap" class="hidden">
-          <label class="block text-xs text-slate-400 mb-1">Agreed project amount (USD, $1,000–$4,500)</label>
-          <input type="number" id="customAmount" min="1000" max="4500" step="0.01" value="1000" class="w-full px-4 py-3 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm" />
+          <label class="block text-xs text-slate-400 mb-1">Agreed project amount (USD, $1,000+)</label>
+          <input type="number" id="customAmount" min="1000" max="99999999.99" step="0.01" value="1000" class="w-full px-4 py-3 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm" />
           <p class="text-xs text-slate-500 mt-1">Enter only the amount confirmed in your written scope/quotation.</p>
         </div>
         <div>
@@ -195,7 +195,7 @@
         <div>
           <label class="block text-xs text-slate-400 mb-2">Payment</label>
           <div class="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-200">USDT on BNB Smart Chain (BEP20) — secure hosted invoice</div>
-          <p class="text-xs text-slate-500 mt-2">Fixed packages only. Paid orders enter the delivery queue after independent provider verification.</p>
+          <p class="text-xs text-slate-500 mt-2">Custom project amount must match your written quotation. Paid orders enter the delivery queue only after independent provider verification.</p>
         </div>
         <div id="turnstileWidget" class="min-h-16" data-sitekey="REPLACE_WITH_CLOUDFLARE_TURNSTILE_SITE_KEY"></div>
         <p id="checkoutStatus" class="text-xs text-slate-300" role="status" aria-live="polite"></p>
@@ -321,7 +321,7 @@
       if (!token) { status.textContent = 'Please complete the security check.'; return; }
       const packageCode = currentSelectedPackage.includes('$499') ? 'GROWTH_SUITE' : ((currentSelectedPackage.includes('CUSTOM') || currentSelectedPackage.includes('$1,000')) ? 'CUSTOM_ENTERPRISE' : 'CORE_AUDIT_FIX');
       const customAmount = packageCode === 'CUSTOM_ENTERPRISE' ? Number(document.getElementById('customAmount').value) : null;
-      if (packageCode === 'CUSTOM_ENTERPRISE' && (!Number.isFinite(customAmount) || customAmount < 1000 || customAmount > 4500)) {
+      if (packageCode === 'CUSTOM_ENTERPRISE' && (!Number.isFinite(customAmount) || customAmount < 1000 || customAmount > 99999999.99)) {
         status.textContent = 'Custom checkout requires an agreed amount between $1,000 and $4,500.';
         return;
       }
