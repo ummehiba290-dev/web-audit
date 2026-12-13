@@ -611,5 +611,49 @@ class TestCryptoPaymentAlert(unittest.TestCase):
         self.assertIn("Not configured", wallet_field["value"])
 
 
+class TestAgencyParityFixes(unittest.TestCase):
+    @patch.dict(os.environ, {
+        "BUSINESS_POSTAL_ADDRESS": "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, UK",
+        "BUSINESS_POSTAL_ADDRESS_VERIFIED": "true",
+    }, clear=False)
+    def test_live_footer_is_idempotent_and_message_id_uses_gmail(self):
+        cmd = EmailCommander(audit_mode=False, user="ummehiba290@gmail.com", password="test")
+        address = os.environ["BUSINESS_POSTAL_ADDRESS"]
+        draft = (
+            "Relevant business audit.\\n\\n"
+            "This is a business solicitation/advertisement.\\n"
+            "Business postal address: " + address + "\\n"
+            "If this is not relevant, reply STOP and we will not contact you again."
+        )
+        with patch("commander.smtplib.SMTP_SSL") as mocked_smtp:
+            smtp = mocked_smtp.return_value.__enter__.return_value
+            self.assertTrue(cmd.dispatch_cold_email("client@example.com", "Hello", draft))
+            sent = smtp.send_message.call_args.args[0]
+        body = sent.get_content()
+        self.assertEqual(body.count("This is an advertisement from Ummehiba Enterprises."), 1)
+        self.assertEqual(body.count(address), 1)
+        self.assertEqual(body.lower().count("reply stop"), 1)
+        self.assertTrue(sent["Message-ID"].endswith("@gmail.com>"))
+
+    @patch.dict(os.environ, {
+        "BUSINESS_POSTAL_ADDRESS": "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, UK",
+        "BUSINESS_POSTAL_ADDRESS_VERIFIED": "true",
+    }, clear=False)
+    def test_live_sends_are_spaced_by_120_seconds(self):
+        cmd = EmailCommander(audit_mode=False, user="ummehiba290@gmail.com", password="test")
+        with patch("commander.smtplib.SMTP_SSL") as mocked_smtp, patch("commander.time.monotonic", side_effect=[100.0, 150.0, 270.0]), patch("commander.time.sleep") as mocked_sleep:
+            smtp = mocked_smtp.return_value.__enter__.return_value
+            self.assertTrue(cmd.dispatch_cold_email("one@example.com", "One", "First"))
+            self.assertTrue(cmd.dispatch_cold_email("two@example.com", "Two", "Second"))
+        mocked_sleep.assert_called_once_with(70.0)
+        self.assertEqual(smtp.send_message.call_count, 2)
+
+    def test_sender_identity_requires_exact_canonical_address(self):
+        cmd = EmailCommander(audit_mode=False, user="UMMEHIBA290@gmail.com", password="test")
+        with patch("commander.smtplib.SMTP_SSL") as mocked_smtp:
+            self.assertFalse(cmd.dispatch_cold_email("client@example.com", "Hello", "Body"))
+            mocked_smtp.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

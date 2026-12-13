@@ -5,6 +5,7 @@ import imaplib
 import email
 import html as html_lib
 import re
+import time
 import uuid
 from datetime import datetime, timezone
 from email.message import EmailMessage
@@ -54,6 +55,7 @@ class EmailCommander:
         self.user = user or os.getenv("GMAIL_USER", "").strip()
         self.password = password or os.getenv("GMAIL_APP_PASSWORD", "")
         self.last_message_id = ""
+        self._last_live_send_at = None
 
         # Strict Boolean Check: Preserve explicit False
         if audit_mode is not None:
@@ -112,7 +114,7 @@ class EmailCommander:
         # Normalize legacy escaped line breaks at the final transport boundary.
         body_text = body_text.replace("\\n", "\n")
 
-        if self.user.strip().lower() != "ummehiba290@gmail.com":
+        if self.user.strip() != "ummehiba290@gmail.com":
             print("[EMAIL ERROR] Non-canonical sender identity; live dispatch blocked.")
             return False
 
@@ -125,15 +127,36 @@ class EmailCommander:
             print("[EMAIL ERROR] Verified business mailing address missing; commercial dispatch blocked.")
             return False
 
-        # Enforce commercial-email safeguards at the final transport boundary,
-        # regardless of what the AI-generated draft contains.
-        body_text = body_text.rstrip() + (
-            "\n\nThis is an advertisement from Ummehiba Enterprises.\n"
-            "Business mailing address: " + postal_address + "\n"
-            "To stop receiving marketing emails, reply STOP. We will suppress further outreach."
+        # Normalize any draft/template footer before appending one canonical block.
+        footer_markers = (
+            "this is an advertisement from ummehiba enterprises.",
+            "this is a business solicitation/advertisement.",
+            "business mailing address:",
+            "business postal address:",
+            "to stop receiving marketing emails",
+            "reply stop",
+            "if this is not relevant, reply stop",
         )
+        clean_lines = [
+            line for line in body_text.replace("\\n", "\n").splitlines()
+            if not any(marker in line.casefold() for marker in footer_markers)
+        ]
+        body_text = "\n".join(clean_lines).rstrip()
+        canonical_footer = (
+            "\n\nThis is an advertisement from Ummehiba Enterprises."
+            "\nBusiness mailing address: " + postal_address +
+            "\nTo stop receiving marketing emails, reply STOP. We will suppress further outreach."
+        )
+        body_text = body_text + canonical_footer
+
         if body_html:
-            body_html = body_html.rstrip() + (
+            html_clean = re.sub(
+                r"(?is)<hr\s*/?>\s*<p>.*?(?:reply\s+stop|unsubscribe).*?</p>",
+                "",
+                body_html,
+            )
+            html_clean = re.sub(r"(?is)<p>.*?(?:reply\s+stop|unsubscribe).*?</p>", "", html_clean)
+            body_html = html_clean.rstrip() + (
                 "<hr><p>This is an advertisement from Ummehiba Enterprises.<br>"
                 "Business mailing address: " + html_lib.escape(postal_address) + "<br>"
                 "To stop receiving marketing emails, reply STOP. We will suppress further outreach.</p>"
@@ -144,16 +167,26 @@ class EmailCommander:
             msg["Subject"] = subject
             msg["From"] = f"Ummehiba Enterprises <{self.user}>"
             msg["To"] = recipient
-            msg["Message-ID"] = email.utils.make_msgid(domain="ummehiba.com")
+            msg["Message-ID"] = email.utils.make_msgid(domain="gmail.com")
             msg["X-Ummehiba-Campaign"] = "agency-first-contact-v1"
             msg["List-Unsubscribe"] = f"<mailto:{self.user}?subject=STOP>"
             msg.set_content(body_text)
             if body_html:
                 msg.add_alternative(body_html, subtype="html")
 
+            # Enforce a minimum 120-second gap between successful live sends
+            # made by this commander during the current workflow run.
+            if self._last_live_send_at is not None:
+                elapsed = time.monotonic() - self._last_live_send_at
+                remaining = 120.0 - elapsed
+                if remaining > 0:
+                    print(f"[EMAIL PACING] Waiting {remaining:.1f}s before the next live SMTP send.")
+                    time.sleep(remaining)
+
             with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15) as server:
                 server.login(self.user, self.password)
                 server.send_message(msg)
+            self._last_live_send_at = time.monotonic()
             self.last_message_id = str(msg["Message-ID"])
             print("[LIVE EMAIL SENT] SMTP accepted the message; recipient details are redacted.")
             return True
