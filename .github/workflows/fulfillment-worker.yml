@@ -2,6 +2,15 @@ name: Verified Paid-Order Fulfillment Worker
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Safe test by default; live queue processing requires explicit selection'
+        required: true
+        default: 'test-order'
+        type: choice
+        options:
+          - test-order
+          - process-paid-orders
   schedule:
     - cron: "*/10 * * * *"
 
@@ -14,7 +23,7 @@ concurrency:
 
 jobs:
   deliver:
-    if: github.event_name == 'workflow_dispatch' || vars.FULFILLMENT_WORKER_READY == 'true'
+    if: (github.event_name == 'schedule' && vars.FULFILLMENT_WORKER_READY == 'true') || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'process-paid-orders' && vars.FULFILLMENT_WORKER_READY == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -52,3 +61,19 @@ jobs:
           if any(item.get("status") == "FAILED_RETRY" for item in results):
               raise SystemExit("One or more deliveries failed; they remain unmarked as delivered.")
           PY
+
+
+  test-order:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'test-order'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run isolated synthetic test-order (no payment, database, or email)
+        run: python -m unittest discover -s tests -p 'test_test_order.py' -v
