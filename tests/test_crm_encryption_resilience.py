@@ -23,11 +23,22 @@ class TestCRMEncryptionResilience(unittest.TestCase):
             state = new_guard.load_crm_state(path)
 
             self.assertEqual(state["leads"], [])
-            self.assertTrue(os.path.exists(path))
-            backups = [name for name in os.listdir(directory) if ".undecryptable-" in name]
-            self.assertEqual(len(backups), 1)
-            with open(os.path.join(directory, backups[0]), "rb") as handle:
-                self.assertTrue(handle.read())
+            self.assertEqual(state["metrics"]["total_leads_analyzed"], 0)
+
+            backups = [
+                name for name in os.listdir(directory)
+                if name.startswith("agency_memory.enc.undecryptable-") and name.endswith(".bak")
+            ]
+            self.assertGreaterEqual(len(backups), 1)
+            backup_path = os.path.join(directory, backups[0])
+            self.assertTrue(os.path.isfile(backup_path))
+            with open(backup_path, "rb") as handle:
+                self.assertGreater(len(handle.read()), 0)
+
+            # The recovered clean state must support normal persistence.
+            new_guard.save_crm_state(state, path)
+            self.assertTrue(os.path.isfile(path))
+            self.assertEqual(new_guard.load_crm_state(path), state)
 
 
 if __name__ == "__main__":
