@@ -2,6 +2,9 @@ import hashlib
 import hmac
 import unittest
 from decimal import Decimal
+from unittest.mock import patch
+
+from api.crypto_checkout import _verify_turnstile
 
 from crypto_checkout import (
     PAYMENT_CURRENCY,
@@ -90,6 +93,46 @@ class TestCryptoCheckout(unittest.TestCase):
         payment["price_amount"] = "199.00"
         payment["order_id"] = "different"
         self.assertEqual(validate_finished_payment(order, payment)[1], "order_id_mismatch")
+
+
+    def test_turnstile_missing_secret_only_bypasses_explicit_nonproduction_test_mode(self):
+        with patch.dict("os.environ", {
+            "TURNSTILE_SECRET_KEY": "",
+            "CHECKOUT_TEST_MODE": "true",
+            "VERCEL_ENV": "preview",
+            "ENABLE_LIVE_CHECKOUT": "false",
+        }, clear=False):
+            self.assertTrue(_verify_turnstile(""))
+        with patch.dict("os.environ", {
+            "TURNSTILE_SECRET_KEY": "",
+            "CHECKOUT_TEST_MODE": "true",
+            "VERCEL_ENV": "production",
+            "ENABLE_LIVE_CHECKOUT": "false",
+        }, clear=False):
+            self.assertFalse(_verify_turnstile(""))
+        with patch.dict("os.environ", {
+            "TURNSTILE_SECRET_KEY": "",
+            "CHECKOUT_TEST_MODE": "false",
+            "VERCEL_ENV": "preview",
+            "ENABLE_LIVE_CHECKOUT": "false",
+        }, clear=False):
+            self.assertFalse(_verify_turnstile(""))
+        with patch.dict("os.environ", {
+            "TURNSTILE_SECRET_KEY": "",
+            "CHECKOUT_TEST_MODE": "true",
+            "VERCEL_ENV": "preview",
+            "ENABLE_LIVE_CHECKOUT": "true",
+        }, clear=False):
+            self.assertFalse(_verify_turnstile(""))
+
+    def test_configured_turnstile_secret_requires_a_token(self):
+        with patch.dict("os.environ", {
+            "TURNSTILE_SECRET_KEY": "configured-secret",
+            "CHECKOUT_TEST_MODE": "true",
+            "VERCEL_ENV": "preview",
+            "ENABLE_LIVE_CHECKOUT": "false",
+        }, clear=False):
+            self.assertFalse(_verify_turnstile(""))
 
 
 if __name__ == "__main__":
