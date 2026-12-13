@@ -64,3 +64,9 @@ ON public.client_orders (created_at)
 WHERE payment_status = 'PAID'
   AND order_id LIKE 'SANDBOX-%'
   AND delivery_status IN ('QUEUED', 'RETRY', 'PROCESSING');
+
+-- Queue-claim RPCs are privileged worker operations, not public API actions.
+REVOKE ALL ON FUNCTION public.claim_next_client_order() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.claim_next_sandbox_client_order() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.claim_next_client_order() TO service_role;
+GRANT EXECUTE ON FUNCTION public.claim_next_sandbox_client_order() TO service_role;
