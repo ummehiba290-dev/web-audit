@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler
 from crypto_checkout import (
     PAYMENT_CURRENCY,
     normalize_email,
+    normalize_target_url,
     package_price,
     validate_finished_payment,
     verify_ipn_signature,
@@ -110,6 +111,7 @@ def _create_checkout(payload, remote_ip):
     if not _verify_turnstile(str(payload.get("turnstile_token", "")), remote_ip):
         raise PermissionError("Please complete the security check and try again.")
     email = normalize_email(payload.get("email"))
+    target_url = normalize_target_url(payload.get("target_url"))
     package_code = str(payload.get("package", "")).strip().upper()
     price = package_price(package_code)
     api_key = os.getenv("NOWPAYMENTS_API_KEY", "")
@@ -121,6 +123,7 @@ def _create_checkout(payload, remote_ip):
     _supabase("POST", "crypto_orders", {
         "id": order_id,
         "client_email": email,
+        "target_url": target_url,
         "package_code": package_code,
         "amount_usd": str(price),
         "status": "CREATING",
