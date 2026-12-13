@@ -264,10 +264,24 @@ def main() -> int:
     output_dir = Path(os.getenv("SANDBOX_OUTPUT_DIR", "artifacts/live-sandbox"))
     zip_path = output_dir / (order_uuid + ".zip")
     bundle = build_optimization_zip(TARGET_URL, report, str(zip_path))
-    if bundle.get("assets_optimized", 0) < 1:
-        raise RuntimeError("No CSS/JS assets were successfully minified; refusing to call this a full bundle test.")
+    expected_members = {
+        "audit_report.json", "audit_summary.html", "optimized_styles.css",
+        "schema_structured_data.json", "implementation_guide.txt",
+    }
+    if set(bundle.get("deliverables", [])) != expected_members or bundle.get("executable_files") != 0:
+        raise RuntimeError("Bundle did not satisfy the strict non-executable deliverable allowlist.")
     if not zip_path.is_file() or zip_path.stat().st_size == 0:
         raise RuntimeError("ZIP artifact was not created.")
+    import zipfile
+    with zipfile.ZipFile(zip_path, "r") as archive:
+        members = set(archive.namelist())
+        if members != expected_members:
+            raise RuntimeError("ZIP member allowlist validation failed.")
+        if any(name.lower().endswith((".js", ".mjs", ".cjs", ".exe", ".dll", ".sh", ".bat", ".ps1", ".py")) for name in members):
+            raise RuntimeError("Executable file detected in ZIP.")
+        for name in expected_members:
+            archive.read(name)
+    log("ZIP allowlist verification", {"members": sorted(members), "executable_files": 0})
     log("Generated ZIP path", str(zip_path.resolve()))
     log("Bundle details", bundle)
 
