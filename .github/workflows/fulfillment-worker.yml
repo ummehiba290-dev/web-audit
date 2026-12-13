@@ -10,6 +10,7 @@ on:
         type: choice
         options:
           - test-order
+          - live-sandbox
           - process-paid-orders
   schedule:
     - cron: "*/10 * * * *"
@@ -77,3 +78,48 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Run isolated synthetic test-order (no payment, database, or email)
         run: python -m unittest discover -s tests -p 'test_test_order.py' -v
+
+
+  live-sandbox:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'live-sandbox'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GMAIL_USER: ${{ secrets.GMAIL_USER }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      PAGESPEED_API_KEY: ${{ secrets.PAGESPEED_API_KEY }}
+      ALLOW_SINGLE_PROJECT_SANDBOX: "true"
+      ALLOW_SANDBOX_ORDER_INSERT: "true"
+      ALLOW_SANDBOX_EMAIL: "true"
+      WEB_AUDIT_SANDBOX_PROJECT_REF: "miunbukzbfzhjpbtzmxa"
+      WEB_AUDIT_PRODUCTION_PROJECT_REF: "miunbukzbfzhjpbtzmxa"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Verify required secrets before live sandbox execution
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY GMAIL_USER GMAIL_APP_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::${name} is required. Live sandbox was not executed."
+              exit 1
+            fi
+          done
+      - name: Run unmocked live sandbox fulfillment test
+        run: python scripts/test_live_sandbox.py --allow-single-project-sandbox
+      - name: Upload live sandbox ZIP artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-sandbox-optimization-bundle
+          path: artifacts/live-sandbox/*.zip
+          if-no-files-found: ignore
+          retention-days: 7
