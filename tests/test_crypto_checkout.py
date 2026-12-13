@@ -1,0 +1,81 @@
+import hashlib
+import hmac
+import unittest
+from decimal import Decimal
+
+from crypto_checkout import (
+    PAYMENT_CURRENCY,
+    canonical_ipn_body,
+    normalize_email,
+    package_price,
+    validate_finished_payment,
+    verify_ipn_signature,
+)
+
+
+class TestCryptoCheckout(unittest.TestCase):
+    def test_currency_is_exact_usdt_on_bep20(self):
+        self.assertEqual(PAYMENT_CURRENCY, "usdtbsc")
+
+    def test_signature_verification_uses_recursive_sorted_json_and_sha512(self):
+        payload = {"z": 2, "nested": {"b": True, "a": "x"}, "a": 1}
+        secret = "test-only-secret"
+        signature = hmac.new(secret.encode(), canonical_ipn_body(payload), hashlib.sha512).hexdigest()
+        self.assertTrue(verify_ipn_signature(payload, signature, secret))
+        self.assertFalse(verify_ipn_signature(payload, signature, "wrong-secret"))
+        self.assertFalse(verify_ipn_signature(payload, "00", secret))
+
+    def test_email_and_fixed_package_allowlist(self):
+        self.assertEqual(normalize_email(" Client@Example.com "), "client@example.com")
+        self.assertEqual(package_price("CORE_AUDIT_FIX"), Decimal("199.00"))
+        self.assertEqual(package_price("GROWTH_SUITE"), Decimal("499.00"))
+        for bad in ("", "custom", "$1200", "bad@@example.com"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    package_price(bad) if bad != "bad@@example.com" else normalize_email(bad)
+
+    def test_only_finished_matching_usdtbsc_payment_is_accepted(self):
+        order = {"id": "123e4567-e89b-12d3-a456-426614174000", "amount_usd": "199.00"}
+        payment = {
+            "payment_id": "12345",
+            "payment_status": "finished",
+            "order_id": order["id"],
+            "pay_currency": "usdtbsc",
+            "price_currency": "usd",
+            "price_amount": "199.00",
+            "pay_amount": "199.25",
+            "actually_paid": "199.25",
+        }
+        self.assertEqual(validate_finished_payment(order, payment), (True, "verified_finished_payment"))
+        payment["pay_currency"] = "usdttrc20"
+        self.assertEqual(validate_finished_payment(order, payment)[1], "wrong_asset_or_network")
+
+    def test_underpaid_or_unconfirmed_payment_never_passes(self):
+        order = {"id": "123e4567-e89b-12d3-a456-426614174000", "amount_usd": "499.00"}
+        payment = {
+            "payment_id": "12345", "payment_status": "confirming",
+            "order_id": order["id"], "pay_currency": "usdtbsc",
+            "price_currency": "usd", "price_amount": "499.00",
+            "pay_amount": "499", "actually_paid": "499",
+        }
+        self.assertEqual(validate_finished_payment(order, payment)[1], "payment_not_finished")
+        payment["payment_status"] = "finished"
+        payment["actually_paid"] = "498.99"
+        self.assertEqual(validate_finished_payment(order, payment)[1], "underpaid")
+
+    def test_order_and_price_must_match(self):
+        order = {"id": "123e4567-e89b-12d3-a456-426614174000", "amount_usd": "199.00"}
+        payment = {
+            "payment_id": "12345", "payment_status": "finished",
+            "order_id": order["id"], "pay_currency": "usdtbsc",
+            "price_currency": "usd", "price_amount": "499.00",
+            "pay_amount": "499", "actually_paid": "499",
+        }
+        self.assertEqual(validate_finished_payment(order, payment)[1], "price_amount_mismatch")
+        payment["price_amount"] = "199.00"
+        payment["order_id"] = "different"
+        self.assertEqual(validate_finished_payment(order, payment)[1], "order_id_mismatch")
+
+
+if __name__ == "__main__":
+    unittest.main()
