@@ -3,16 +3,16 @@
 The policy uses rolling 30-day SMTP outcomes already recorded in the encrypted CRM.
 It never raises volume on the basis of calendar time alone. Gmail Postmaster/complaint
 telemetry is not currently integrated, so this module uses conservative staged caps and a hard
-ceiling of 36 first-contact attempts per rolling 24 hours; the ceiling is reached only after
+ceiling of 24 first-contact attempts per rolling 24 hours; the ceiling is reached only after
 500 recent successful sends with low observed bounce and opt-out rates.
 """
 from datetime import datetime, timezone, timedelta
 
 BASE_DAILY_CAP = 6
-MAX_AUTOMATIC_DAILY_CAP = 36
+MAX_AUTOMATIC_DAILY_CAP = 24
 RAMP_TIERS = (
-    (500, 36),
-    (250, 24),
+    (500, 24),
+    (250, 20),
     (100, 15),
     (30, 10),
 )
@@ -123,7 +123,7 @@ def evaluate_email_ramp(outreach_attempts, leads, now=None):
         "opt_out_rate": round(opt_out_rate, 4),
         "quality_ok": quality_ok,
         "automatic_ceiling": MAX_AUTOMATIC_DAILY_CAP,
-        "note": "36/day is the hard ceiling; staged ramp requires sustained low bounce and opt-out rates. Authenticated complaint telemetry is not integrated, so do not treat this as a deliverability guarantee.",
+        "note": "24/day is the hard ceiling; staged ramp requires sustained low bounce and opt-out rates. Authenticated complaint telemetry is not integrated, so do not treat this as a deliverability guarantee.",
     }
 
 
