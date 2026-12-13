@@ -1,0 +1,96 @@
+"""NOWPayments USDT-BEP20 checkout validation helpers.
+
+This module contains no wallet keys and never signs or sends blockchain transactions.
+Only a signed provider callback plus an authoritative provider status lookup can qualify
+an order for the paid transition.
+"""
+import hashlib
+import hmac
+import json
+import re
+from decimal import Decimal, InvalidOperation
+
+PAYMENT_CURRENCY = "usdtbsc"
+PAYMENT_NETWORK = "BEP20"
+PACKAGE_PRICES_USD = {
+    "CORE_AUDIT_FIX": Decimal("199.00"),
+    "GROWTH_SUITE": Decimal("499.00"),
+}
+
+
+def _sorted_json_value(value):
+    if isinstance(value, dict):
+        return {key: _sorted_json_value(value[key]) for key in sorted(value)}
+    if isinstance(value, list):
+        return [_sorted_json_value(item) for item in value]
+    return value
+
+
+def canonical_ipn_body(payload):
+    """NOWPayments IPN canonical form: recursively sorted keys, compact JSON."""
+    if not isinstance(payload, dict):
+        raise ValueError("IPN payload must be a JSON object.")
+    return json.dumps(
+        _sorted_json_value(payload),
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+
+
+def verify_ipn_signature(payload, signature, secret):
+    """Constant-time verification of NOWPayments HMAC-SHA512 IPN signature."""
+    if not isinstance(signature, str) or not signature.strip() or not secret:
+        return False
+    expected = hmac.new(
+        str(secret).encode("utf-8"),
+        canonical_ipn_body(payload),
+        hashlib.sha512,
+    ).hexdigest()
+    return hmac.compare_digest(expected, signature.strip().lower())
+
+
+def normalize_email(value):
+    email = str(value or "").strip()
+    if len(email) > 254 or "\r" in email or "\n" in email:
+        raise ValueError("A valid client email is required.")
+    if not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+", email):
+        raise ValueError("A valid client email is required.")
+    return email.lower()
+
+
+def package_price(package_code):
+    try:
+        return PACKAGE_PRICES_USD[str(package_code or "").strip().upper()]
+    except KeyError as exc:
+        raise ValueError("This package requires a custom quotation and cannot use instant checkout.") from exc
+
+
+def validate_finished_payment(order, payment):
+    """Fail closed unless provider status, order, asset, amount and paid amount all match."""
+    if not isinstance(order, dict) or not isinstance(payment, dict):
+        return False, "invalid_order_or_payment"
+    if str(payment.get("payment_status", "")).casefold() != "finished":
+        return False, "payment_not_finished"
+    if str(payment.get("order_id", "")) != str(order.get("id", "")):
+        return False, "order_id_mismatch"
+    if str(payment.get("pay_currency", "")).casefold() != PAYMENT_CURRENCY:
+        return False, "wrong_asset_or_network"
+    if str(payment.get("price_currency", "")).casefold() != "usd":
+        return False, "wrong_price_currency"
+    try:
+        expected_usd = Decimal(str(order.get("amount_usd")))
+        paid_usd = Decimal(str(payment.get("price_amount")))
+        required_crypto = Decimal(str(payment.get("pay_amount")))
+        actual_crypto = Decimal(str(payment.get("actually_paid")))
+        if not all(x.is_finite() and x > 0 for x in (expected_usd, paid_usd, required_crypto, actual_crypto)):
+            return False, "invalid_amount"
+    except (InvalidOperation, TypeError, ValueError):
+        return False, "invalid_amount"
+    if paid_usd != expected_usd:
+        return False, "price_amount_mismatch"
+    if actual_crypto < required_crypto:
+        return False, "underpaid"
+    if not str(payment.get("payment_id", "")).strip():
+        return False, "missing_payment_id"
+    return True, "verified_finished_payment"
