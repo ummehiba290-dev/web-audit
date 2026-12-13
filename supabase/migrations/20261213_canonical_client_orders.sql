@@ -17,6 +17,7 @@ create table if not exists public.client_orders (
         ('PENDING','WAITING','CONFIRMING','PAID','PARTIALLY_PAID','EXPIRED','FAILED','REFUNDED','REVIEW')),
     provider_payment_id text unique,
     provider_invoice_id text unique,
+    invoice_url text,
     txid text,
     payment_verified_at timestamptz,
     delivery_status text not null default 'NOT_QUEUED' check (delivery_status in
