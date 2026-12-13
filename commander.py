@@ -130,7 +130,9 @@ class EmailCommander:
         # Normalize any draft/template footer before appending one canonical block.
         footer_markers = (
             "this is an advertisement from ummehiba enterprises.",
+            "this is a business solicitation/advertisement.",
             "business mailing address:",
+            "business postal address:",
             "to stop receiving marketing emails",
             "reply stop",
             "if this is not relevant, reply stop",
