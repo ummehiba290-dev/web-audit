@@ -37,6 +37,51 @@ create table if not exists public.client_orders (
     )
 );
 
+-- Upgrade path for installations where the proposed client_orders table already exists.
+alter table public.client_orders add column if not exists provider_payment_id text;
+alter table public.client_orders add column if not exists provider_invoice_id text;
+alter table public.client_orders add column if not exists invoice_url text;
+alter table public.client_orders add column if not exists delivery_attempts integer not null default 0;
+alter table public.client_orders add column if not exists delivery_lease_until timestamptz;
+alter table public.client_orders add column if not exists delivery_error_code text;
+alter table public.client_orders alter column pay_currency set default 'usdtbsc';
+alter table public.client_orders alter column payment_status set default 'PENDING';
+alter table public.client_orders alter column delivery_status set default 'NOT_QUEUED';
+
+-- Never trust queue flags or PAID labels created by the former unverified webhook.
+-- Existing records are quarantined for reconciliation; only a fresh provider-verified IPN
+-- can transition a new/eligible order to PAID and QUEUED.
+update public.client_orders
+   set payment_status='REVIEW', delivery_status='NOT_QUEUED',
+       delivery_lease_until=null, delivery_error_code='legacy_order_requires_reverification'
+ where payment_status <> 'REVIEW' or delivery_status <> 'NOT_QUEUED';
+
+do $ begin
+    if not exists (select 1 from pg_constraint where conname='client_orders_payment_status_allowed') then
+        alter table public.client_orders add constraint client_orders_payment_status_allowed
+        check (payment_status in ('PENDING','WAITING','CONFIRMING','PAID','PARTIALLY_PAID','EXPIRED','FAILED','REFUNDED','REVIEW')) not valid;
+    end if;
+    if not exists (select 1 from pg_constraint where conname='client_orders_delivery_status_allowed') then
+        alter table public.client_orders add constraint client_orders_delivery_status_allowed
+        check (delivery_status in ('NOT_QUEUED','QUEUED','PROCESSING','RETRY','DELIVERED','FAILED_REVIEW')) not valid;
+    end if;
+    if not exists (select 1 from pg_constraint where conname='client_orders_payment_queue_guard') then
+        alter table public.client_orders add constraint client_orders_payment_queue_guard
+        check ((delivery_status='NOT_QUEUED' and payment_status <> 'PAID')
+          or (delivery_status in ('QUEUED','PROCESSING','RETRY','DELIVERED','FAILED_REVIEW') and payment_status='PAID')) not valid;
+    end if;
+    if not exists (select 1 from pg_constraint where conname='client_orders_package_price_guard') then
+        alter table public.client_orders add constraint client_orders_package_price_guard
+        check ((package_type='CORE_AUDIT_FIX' and amount_usd=199.00)
+          or (package_type='GROWTH_SUITE' and amount_usd=499.00)) not valid;
+    end if;
+end $;
+
+create unique index if not exists client_orders_provider_payment_id_uidx
+    on public.client_orders(provider_payment_id) where provider_payment_id is not null;
+create unique index if not exists client_orders_provider_invoice_id_uidx
+    on public.client_orders(provider_invoice_id) where provider_invoice_id is not null;
+
 create unique index if not exists client_orders_txid_uidx
     on public.client_orders(txid) where txid is not null and txid <> '';
 create index if not exists client_orders_paid_queue_idx
