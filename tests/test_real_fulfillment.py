@@ -2,11 +2,25 @@ import tempfile, unittest, zipfile
 from pathlib import Path
 from unittest.mock import patch
 from fulfillment.worker import Page, minify_css, build_optimization_zip
+from crypto_checkout import validate_finished_payment
 
 class RealFulfillmentTests(unittest.TestCase):
     def test_html_metadata_and_assets(self):
         p=Page(); p.feed('<title>Example</title><meta name="description" content="Desc"><link rel="stylesheet" href="/x.css">')
         self.assertEqual(p.title,"Example"); self.assertEqual(p.css,["/x.css"])
+    def test_finished_payment_requires_exact_usd_and_bep20_asset(self):
+        order = {"id": "order-1", "amount_usd": "199.00"}
+        payment = {"payment_status": "finished", "order_id": "order-1",
+                   "pay_currency": "usdtbsc", "price_currency": "usd",
+                   "price_amount": "199.00", "pay_amount": "100",
+                   "actually_paid": "100", "payment_id": "12345"}
+        self.assertEqual(validate_finished_payment(order, payment), (True, "verified_finished_payment"))
+        payment["actually_paid"] = "99"
+        self.assertEqual(validate_finished_payment(order, payment), (False, "underpaid"))
+        payment["actually_paid"] = "100"
+        payment["pay_currency"] = "usdt"
+        self.assertEqual(validate_finished_payment(order, payment), (False, "wrong_asset_or_network"))
+
     def test_css_minification(self):
         self.assertEqual(minify_css("/*x*/ .a { color: red; }"),".a{color:red;}")
     @patch("fulfillment.worker.read_public")

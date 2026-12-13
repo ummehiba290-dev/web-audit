@@ -78,7 +78,7 @@ Public frontend configuration in `index.html`:
 - Replace `REPLACE_WITH_CLOUDFLARE_TURNSTILE_SITE_KEY` with the public Turnstile site key.
 
 Before accepting money:
-1. Apply `supabase/migrations/20261213_crypto_checkout.sql` and `supabase/migrations/20261213_order_target_url.sql`.
+1. Apply `supabase/migrations/20261213_canonical_client_orders.sql` to create the canonical, service-role-only `client_orders` table. The earlier `crypto_orders` migrations are legacy and are no longer used by the hosted checkout or fulfillment worker.
 2. Configure NOWPayments for USDT on BNB Smart Chain (BEP20 / `usdtbsc`).
 3. Configure Cloudflare Turnstile and exact-origin CORS.
 4. Implement and test a real worker. Payment verification currently creates a durable queue item; it does not itself modify or deploy a client website.
@@ -95,6 +95,6 @@ The fulfillment worker now:
 - Sends the ZIP as an email attachment through Gmail SMTP. The worker records a generated RFC Message-ID only after SMTP accepts the recipient; it marks the database order DELIVERED only after the Supabase update returns the matching Message-ID and DELIVERED state.
 - Does not modify or deploy the client's live site. The ZIP is an integration bundle; production changes require client-authorized repository/hosting access and a separate tested deployment.
 
-Apply `supabase/migrations/20261213_real_fulfillment.sql` after the crypto checkout migration. Set GitHub Actions secrets `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, and optionally `PAGESPEED_API_KEY`. Set repository variable `FULFILLMENT_WORKER_READY=true` only after applying migrations and completing an end-to-end sandbox order. The worker schedule is every 10 minutes and remains gated by that variable; manual dispatch requires the same credentials.
+Apply `supabase/migrations/20261213_canonical_client_orders.sql` in Supabase before configuring the worker. The checkout API and worker both use `public.client_orders`; no `crypto_orders` queue is read. Set GitHub Actions secrets `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, and optionally `PAGESPEED_API_KEY`. Set repository variable `FULFILLMENT_WORKER_READY=true` only after applying migrations and completing an end-to-end sandbox order. The worker schedule is every 10 minutes and remains gated by that variable; manual dispatch requires the same credentials.
 
 Important: SMTP acceptance plus a valid Message-ID proves the sending server accepted the message, not that the recipient opened it or that it reached the inbox. The database status means SMTP accepted the message and the delivery record was verified, not that live-site deployment occurred.
