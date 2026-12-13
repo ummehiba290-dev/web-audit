@@ -87,8 +87,15 @@ def _supabase(method, resource, payload=None, query="", prefer="return=represent
 
 
 def _verify_turnstile(token, remote_ip=""):
-    secret = os.getenv("TURNSTILE_SECRET_KEY", "")
-    if not secret or not token:
+    secret = os.getenv("TURNSTILE_SECRET_KEY", "").strip()
+    # Fail closed in production. An explicit test-only bypass is allowed only when
+    # Vercel confirms this is not production and live checkout remains disabled.
+    if not secret:
+        test_mode = os.getenv("CHECKOUT_TEST_MODE", "").strip().lower() == "true"
+        vercel_env = os.getenv("VERCEL_ENV", "").strip().lower()
+        live_checkout = os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() == "true"
+        return test_mode and vercel_env in ("", "development", "preview") and not live_checkout
+    if not token:
         return False
     form = urllib.parse.urlencode({"secret": secret, "response": token, "remoteip": remote_ip}).encode()
     request = urllib.request.Request(
@@ -159,8 +166,8 @@ def _create_checkout(payload, remote_ip):
             "invoice_url": invoice_url,
             "payment_status": "WAITING",
         }, query="order_id=eq." + urllib.parse.quote(order_id, safe=""))
-        return {"ok": True, "order_id": order_id, "invoice_url": invoice_url,
-                "amount_usd": str(price), "asset": "USDT", "network": "BEP20"}
+        return {"ok": True, "status": "CREATED", "order_id": order_id, "invoice_url": invoice_url,
+                "amount_usd": str(price), "asset": "USDT", "currency": PAYMENT_CURRENCY, "network": "BEP20"}
     except Exception:
         _supabase("PATCH", "client_orders", {"payment_status": "FAILED"},
                   query="order_id=eq." + urllib.parse.quote(order_id, safe=""))
@@ -257,6 +264,9 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Access-Control-Max-Age", "600")
         self.end_headers()
 
+    def do_GET(self):
+        _json_response(self, 405, {"ok": False, "status": "METHOD_NOT_ALLOWED", "error": "Use POST with a JSON body."})
+
     def do_POST(self):
         try:
             payload = _read_json(self)
@@ -270,13 +280,13 @@ class handler(BaseHTTPRequestHandler):
             result = _process_ipn(payload, self.headers.get("x-nowpayments-sig", ""))
             _json_response(self, 200, result)
         except PermissionError as exc:
-            _json_response(self, 403, {"ok": False, "error": str(exc)})
+            _json_response(self, 403, {"ok": False, "status": "FORBIDDEN", "error": str(exc)})
         except (ValueError, json.JSONDecodeError) as exc:
-            _json_response(self, 400, {"ok": False, "error": str(exc)})
+            _json_response(self, 400, {"ok": False, "status": "BAD_REQUEST", "error": str(exc)})
         except Exception as exc:
             # Do not log credentials, request bodies, payment addresses, or client data.
             print("[CRYPTO CHECKOUT] Request failed: " + type(exc).__name__)
-            _json_response(self, 503, {"ok": False, "error": "Payment service temporarily unavailable."})
+            _json_response(self, 503, {"ok": False, "status": "SERVICE_UNAVAILABLE", "error": "Payment service temporarily unavailable."})
 
     def log_message(self, format, *args):
         # Avoid logging request data or query strings that may contain identifiers.
