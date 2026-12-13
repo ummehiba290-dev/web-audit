@@ -78,6 +78,34 @@ def build_optimization_zip(url, report, output_path):
                                "before":len(rawdata),"after":len(optimized.encode())})
             except Exception as exc:
                 assets.append({"url":u,"type":kind,"error":type(exc).__name__})
+
+    # Many small/static sites use inline CSS and JavaScript instead of same-origin
+    # .css/.js files. Include those real page assets in the bundle as well.
+    inline_css_index = 0
+    for match in re.finditer(r"<style\\b[^>]*>([\\s\\S]*?)</style\\s*>", html, re.IGNORECASE):
+        source = match.group(1)
+        if source.strip():
+            optimized = minify_css(source)
+            assets.append({"url":url,"type":"css","name":f"inline-{inline_css_index}.css",
+                           "content":optimized,"before":len(source.encode()),
+                           "after":len(optimized.encode()),"source_kind":"inline"})
+            inline_css_index += 1
+
+    inline_js_index = 0
+    for match in re.finditer(r"<script\\b([^>]*)>([\\s\\S]*?)</script\\s*>", html, re.IGNORECASE):
+        attrs, source = match.group(1), match.group(2)
+        if re.search(r"\\bsrc\\s*=", attrs, re.IGNORECASE) or not source.strip():
+            continue
+        type_match = re.search(r"""\\btype\\s*=\\s*["']?([^\\s"' >]+)""", attrs, re.IGNORECASE)
+        script_type = type_match.group(1).lower() if type_match else "text/javascript"
+        if script_type not in ("text/javascript", "application/javascript", "module"):
+            continue
+        optimized = minify_js(source)
+        assets.append({"url":url,"type":"js","name":f"inline-{inline_js_index}.js",
+                       "content":optimized,"before":len(source.encode()),
+                       "after":len(optimized.encode()),"source_kind":"inline"})
+        inline_js_index += 1
+
     schema={"@context":"https://schema.org","@type":"WebSite",
             "url":p.canonical or url,"name":p.title or p.meta.get("og:site_name") or (base.hostname or "")}
     desc=p.meta.get("description") or p.meta.get("og:description")
