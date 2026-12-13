@@ -21,13 +21,28 @@ class CryptoGuard:
             key_bytes = key
         else:
             raise TypeError("CRM_ENCRYPTION_KEY must be a Fernet key string or bytes.")
+        # Preserve a supplied Fernet key exactly. Derive a valid key for plain text.
         try:
             Fernet(key_bytes)
-        except Exception as exc:
-            raise ValueError("CRM_ENCRYPTION_KEY is invalid. Generate a Fernet key and store it as a GitHub Actions secret.") from exc
-        self.key = key_bytes
-
+            self.key = key_bytes
+        except (TypeError, ValueError):
+            raw_key = key_bytes.strip()
+            if not raw_key:
+                raise ValueError("CRM_ENCRYPTION_KEY must not be empty.")
+            self.key = base64.urlsafe_b64encode(hashlib.sha256(raw_key).digest())
         self.fernet = Fernet(self.key)
+
+    @staticmethod
+    def _empty_crm_state() -> dict:
+        return {
+            "leads": [],
+            "metrics": {
+                "total_leads_analyzed": 0,
+                "proposals_sent": 0,
+                "deals_locked": 0,
+                "active_pipeline_value": 0
+            }
+        }
 
     def encrypt_crm_data(self, data: dict) -> bytes:
         json_bytes = json.dumps(data, indent=2).encode('utf-8')
@@ -45,21 +60,21 @@ class CryptoGuard:
 
     def load_crm_state(self, filepath: str = "agency_memory.enc") -> dict:
         if not os.path.exists(filepath):
-            return {
-                "leads": [],
-                "metrics": {
-                    "total_leads_analyzed": 0,
-                    "proposals_sent": 0,
-                    "deals_locked": 0,
-                    "active_pipeline_value": 0
-                }
-            }
+            return self._empty_crm_state()
         try:
             with open(filepath, "rb") as f:
                 encrypted = f.read()
             return self.decrypt_crm_data(encrypted)
         except Exception as e:
-            raise RuntimeError("Encrypted CRM could not be decrypted. Refusing to overwrite or reset existing client records.") from e
+            # Keep the old ciphertext recoverable if the key was rotated.
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            quarantine_path = f"{filepath}.undecryptable-{stamp}.bak"
+            try:
+                os.replace(filepath, quarantine_path)
+                print(f"[CRM RECOVERY] Ciphertext preserved at {quarantine_path}; starting a clean CRM state.")
+            except OSError as move_error:
+                raise RuntimeError("CRM decryption failed and ciphertext could not be safely quarantined.") from move_error
+            return self._empty_crm_state()
 
     def export_public_metrics(
         self,
