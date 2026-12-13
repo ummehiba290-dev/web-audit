@@ -99,7 +99,7 @@ def send_delivery_email(email,url,report,zip_path):
     if not user or not password: raise RuntimeError("Gmail SMTP credentials missing")
     p=Path(zip_path)
     if not p.is_file() or p.stat().st_size>20_000_000: raise RuntimeError("ZIP missing or too large for safe email attachment")
-    mid=make_msgid(domain="ummehiba.com")
+    mid=make_msgid()
     msg=EmailMessage(); msg["Message-ID"]=mid; msg["From"]=f"Ummehiba Enterprises <{user}>"; msg["To"]=email
     msg["Subject"]=f"Website audit & optimization bundle — {urlsplit(url).hostname}"
     lcp=report.get("lcp") or {}; ttfb=report.get("ttfb") or {}
@@ -123,31 +123,60 @@ def deliver_order(order, output_dir):
     mid=send_delivery_email(order["client_email"],order["target_url"],report,bundle["zip_path"])
     return {"report":report,"bundle":bundle,"message_id":mid}
 
+def _supabase_rpc(base, key, name, payload=None):
+    import urllib.request
+    data = json.dumps(payload or {}).encode("utf-8")
+    req = urllib.request.Request(
+        base + "/rest/v1/rpc/" + name,
+        data=data,
+        headers={"apikey": key, "Authorization": "Bearer " + key,
+                 "Content-Type": "application/json", "Prefer": "return=representation"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=25) as response:
+        raw = response.read(2_000_000)
+    return json.loads(raw.decode("utf-8")) if raw else None
+
+
 def execute_fulfillment_queue():
-    """Poll verified-paid orders; mark DELIVERED only after SMTP acceptance and Message-ID."""
-    import urllib.parse, urllib.request
-    base=os.getenv("SUPABASE_URL","").rstrip("/"); key=os.getenv("SUPABASE_SERVICE_ROLE_KEY","")
-    if not base or not key: raise RuntimeError("Supabase worker credentials missing")
-    headers={"apikey":key,"Authorization":"Bearer "+key,"Content-Type":"application/json","Prefer":"return=representation"}
-    query=urllib.parse.urlencode({"status":"eq.DELIVERY_QUEUED","select":"id,target_url,client_email,package_code","limit":"5"})
-    req=urllib.request.Request(base+"/rest/v1/crypto_orders?"+query,headers=headers)
-    with urllib.request.urlopen(req,timeout=20) as r: orders=json.loads(r.read().decode())
-    results=[]
+    """Atomically lease only PAID client_orders; deliver and record against the same row."""
+    base = os.getenv("SUPABASE_URL", "").rstrip("/")
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    if not base or not key:
+        raise RuntimeError("Supabase worker credentials missing")
+    results = []
     with tempfile.TemporaryDirectory(prefix="ummehiba-delivery-") as work:
-        for order in orders:
-            if not order.get("target_url") or not order.get("client_email"):
-                results.append({"id":order["id"],"status":"SKIPPED_INCOMPLETE"}); continue
+        # Bound each run; the database RPC uses SKIP LOCKED and a lease to prevent
+        # concurrent scheduled workers from claiming the same order.
+        for _ in range(5):
+            claimed = _supabase_rpc(base, key, "claim_next_client_order")
+            if not claimed:
+                break
+            order = claimed[0] if isinstance(claimed, list) else claimed
+            if not isinstance(order, dict) or not order.get("id"):
+                raise RuntimeError("Queue claim returned an invalid order")
             try:
-                result=deliver_order(order,work)
-                patch=urllib.request.Request(base+"/rest/v1/crypto_orders?id=eq."+urllib.parse.quote(order["id"]),
-                    data=json.dumps({"status":"DELIVERED","delivery_message_id":result["message_id"],
-                                     "delivered_at":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()}).encode(),
-                    headers=headers,method="PATCH")
-                with urllib.request.urlopen(patch,timeout=20) as r:
-                    updated=json.loads(r.read().decode())
-                if not updated or updated[0].get("status")!="DELIVERED" or updated[0].get("delivery_message_id")!=result["message_id"]:
-                    raise RuntimeError("Database delivery confirmation was not returned")
-                results.append({"id":order["id"],"status":"DELIVERED","message_id":result["message_id"]})
+                if not order.get("target_url") or not order.get("client_email"):
+                    raise ValueError("incomplete_paid_order")
+                result = deliver_order(order, work)
+                saved = _supabase_rpc(base, key, "mark_client_order_delivered", {
+                    "p_id": order["id"],
+                    "p_message_id": result["message_id"],
+                    "p_report": result["report"],
+                })
+                if not isinstance(saved, dict) or saved.get("status") != "DELIVERED":
+                    raise RuntimeError("Database did not confirm delivery state")
+                results.append({"id": order["id"], "status": "DELIVERED",
+                                "message_id": result["message_id"]})
             except Exception as exc:
-                results.append({"id":order["id"],"status":"FAILED_RETRY","error":type(exc).__name__})
+                # Failed work remains paid but is returned to RETRY by a guarded RPC.
+                try:
+                    _supabase_rpc(base, key, "release_client_order_for_retry", {
+                        "p_id": order["id"], "p_error_code": type(exc).__name__,
+                    })
+                except Exception:
+                    # If Supabase is unavailable, the lease expires and can be reclaimed.
+                    pass
+                results.append({"id": order["id"], "status": "FAILED_RETRY",
+                                "error": type(exc).__name__})
     return results
