@@ -9,7 +9,8 @@ Required environment:
   SUPABASE_URL                  Dedicated sandbox project's URL
   SUPABASE_SERVICE_ROLE_KEY     Sandbox-only service-role key
   WEB_AUDIT_SANDBOX_PROJECT_REF Exact project ref parsed from SUPABASE_URL
-  WEB_AUDIT_PRODUCTION_PROJECT_REF Production project ref (must be different)
+  WEB_AUDIT_PRODUCTION_PROJECT_REF Production project ref
+  ALLOW_SINGLE_PROJECT_SANDBOX=true only when intentionally using the primary project
   ALLOW_SANDBOX_ORDER_INSERT=true
   ALLOW_SANDBOX_EMAIL=true
   GMAIL_USER / GMAIL_APP_PASSWORD
@@ -18,8 +19,9 @@ Optional:
   PAGESPEED_API_KEY
   SANDBOX_OUTPUT_DIR (default: artifacts/live-sandbox)
 
-Never point this script at production. The project-ref checks and explicit
-opt-ins are intentional safeguards; do not remove them to force a run.
+Primary-project mode is an explicitly authorized exception, guarded by the exact
+project ref and ALLOW_SINGLE_PROJECT_SANDBOX=true. It still requires an empty
+paid fulfillment queue, explicit order/email opt-ins, and a unique SANDBOX-TEST ID.
 """
 from __future__ import annotations
 
@@ -98,7 +100,14 @@ def assert_sandbox_target() -> str:
     if project_ref != expected:
         raise RuntimeError("SUPABASE_URL does not match WEB_AUDIT_SANDBOX_PROJECT_REF.")
     if project_ref == production:
-        raise RuntimeError("Refusing to insert synthetic PAID order into the production Supabase project.")
+        if os.getenv("ALLOW_SINGLE_PROJECT_SANDBOX", "").lower() != "true":
+            raise RuntimeError(
+                "Primary-project use requires ALLOW_SINGLE_PROJECT_SANDBOX=true."
+            )
+        if project_ref != "miunbukzbfzhjpbtzmxa":
+            raise RuntimeError(
+                "Single-project sandbox mode is restricted to the approved primary project ref."
+            )
     if not re.fullmatch(r"[a-z0-9]{15,30}", project_ref):
         raise RuntimeError("Could not validate Supabase project ref.")
     return project_ref
