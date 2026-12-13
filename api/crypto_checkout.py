@@ -113,7 +113,7 @@ def _create_checkout(payload, remote_ip):
     email = normalize_email(payload.get("email"))
     target_url = normalize_target_url(payload.get("target_url"))
     package_code = str(payload.get("package", "")).strip().upper()
-    price = package_price(package_code)
+    price = package_price(package_code, payload.get("custom_amount_usd"))
     api_key = os.getenv("NOWPAYMENTS_API_KEY", "")
     callback = os.getenv("CRYPTO_WEBHOOK_URL", "")
     if os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() != "true":
@@ -167,6 +167,40 @@ def _create_checkout(payload, remote_ip):
         raise
 
 
+def _send_verified_payment_alert(order_id, payment_id, tx_id, amount, package):
+    """Notify only after the PAID transition is committed and a TxID exists."""
+    webhook = os.getenv("DISCORD_PAYMENT_WEBHOOK", "").strip()
+    if not webhook or not tx_id:
+        return False
+    if not webhook.startswith(("https://discord.com/api/webhooks/", "https://discordapp.com/api/webhooks/")):
+        return False
+    payload = {
+        "content": "🔴 VERIFIED PAYMENT RECEIVED — Supabase PAID transition confirmed",
+        "embeds": [{
+            "title": "🔴 PAID — NOWPayments / USDT-BEP20",
+            "color": 15158332,
+            "fields": [
+                {"name": "Order", "value": str(order_id)[:100], "inline": True},
+                {"name": "Package", "value": str(package)[:80], "inline": True},
+                {"name": "Amount (USD)", "value": str(amount)[:40], "inline": True},
+                {"name": "Provider Payment ID", "value": str(payment_id)[:80], "inline": True},
+                {"name": "Verified TxID", "value": str(tx_id)[:180], "inline": False}
+            ]
+        }]
+    }
+    try:
+        request = urllib.request.Request(
+            webhook, data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": "Ummehiba-Payment-Alert/1.0"},
+            method="POST"
+        )
+        with urllib.request.urlopen(request, timeout=8) as response:
+            return response.status in (200, 204)
+    except Exception as exc:
+        print("[PAYMENT ALERT] Delivery failed: " + type(exc).__name__)
+        return False
+
+
 def _process_ipn(payload, signature):
     secret = os.getenv("NOWPAYMENTS_IPN_SECRET", "")
     if not verify_ipn_signature(payload, signature, secret):
@@ -196,12 +230,18 @@ def _process_ipn(payload, signature):
         if reason == "payment_not_finished":
             return {"ok": True, "status": "PENDING"}
         raise ValueError("Payment verification failed: " + reason)
-    tx_id = str(verified.get("payin_hash", "") or verified.get("outcome_hash", "") or "")
-    _supabase("POST", "rpc/mark_client_order_paid", {
+    tx_id = str(verified.get("payin_hash", "") or verified.get("outcome_hash", "") or "").strip()
+    if not tx_id:
+        raise ValueError("Finished payment has no verifiable transaction hash.")
+    paid_result = _supabase("POST", "rpc/mark_client_order_paid", {
         "p_order_id": order_id,
         "p_payment_id": payment_id,
         "p_txid": tx_id[:200],
     })
+    # Only the first committed PAID transition can emit a red alert.
+    already_processed = bool(isinstance(paid_result, dict) and paid_result.get("already_processed") is True)
+    if not already_processed:
+        _send_verified_payment_alert(order_id, payment_id, tx_id, order["amount_usd"], order["package_type"])
     return {"ok": True, "status": "PAID_VERIFIED", "order_id": order_id}
 
 

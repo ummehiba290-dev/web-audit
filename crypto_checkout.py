@@ -17,6 +17,7 @@ PAYMENT_NETWORK = "BEP20"
 PACKAGE_PRICES_USD = {
     "CORE_AUDIT_FIX": Decimal("199.00"),
     "GROWTH_SUITE": Decimal("499.00"),
+    "CUSTOM_ENTERPRISE": None,
 }
 
 
@@ -61,11 +62,20 @@ def normalize_email(value):
     return email.lower()
 
 
-def package_price(package_code):
+def package_price(package_code, custom_amount=None):
+    code = str(package_code or "").strip().upper()
+    if code == "CUSTOM_ENTERPRISE":
+        try:
+            amount = Decimal(str(custom_amount))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError("A custom project quote between $1,000 and $4,500 is required.") from exc
+        if not amount.is_finite() or amount < Decimal("1000.00") or amount > Decimal("4500.00") or amount.quantize(Decimal("0.01")) != amount:
+            raise ValueError("Custom project checkout must be between $1,000 and $4,500, in cents.")
+        return amount
     try:
-        return PACKAGE_PRICES_USD[str(package_code or "").strip().upper()]
+        return PACKAGE_PRICES_USD[code]
     except KeyError as exc:
-        raise ValueError("This package requires a custom quotation and cannot use instant checkout.") from exc
+        raise ValueError("Unknown package.") from exc
 
 
 def validate_finished_payment(order, payment):

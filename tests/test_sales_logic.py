@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from ai_os import classify_inbound_intent, has_explicit_deal_acceptance, extract_actual_domain
+from ai_os import classify_inbound_intent, has_explicit_deal_acceptance, extract_actual_domain, process_inbound_reply
 
 
 class SalesIntentTests(unittest.TestCase):
@@ -23,6 +23,12 @@ class SalesIntentTests(unittest.TestCase):
             "PAYMENT_INTENT",
         )
         self.assertFalse(has_explicit_deal_acceptance("Next step", "Please send the invoice and payment link."))
+
+    def test_payment_intent_never_fires_red_payment_alert(self):
+        result = process_inbound_reply({"email": "buyer@example.com"}, "Please send the invoice and payment link.")
+        self.assertEqual(result["intent"], "PAYMENT_INTENT")
+        self.assertFalse(result["boss_alerted"])
+        self.assertEqual(result["action"], "CRM_NOTIFICATION_ONLY")
 
     def test_search_redirect_domain_is_extracted(self):
         self.assertEqual(
