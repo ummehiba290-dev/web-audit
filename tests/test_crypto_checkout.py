@@ -38,6 +38,11 @@ class TestCryptoCheckout(unittest.TestCase):
         self.assertEqual(normalize_email(" Client@Example.com "), "client@example.com")
         self.assertEqual(package_price("CORE_AUDIT_FIX"), Decimal("199.00"))
         self.assertEqual(package_price("GROWTH_SUITE"), Decimal("499.00"))
+        self.assertEqual(package_price("CUSTOM_ENTERPRISE", "1250.00"), Decimal("1250.00"))
+        for amount in ("999.99", "4500.01", "nan", "1000.001"):
+            with self.subTest(custom_amount=amount):
+                with self.assertRaises(ValueError):
+                    package_price("CUSTOM_ENTERPRISE", amount)
         for bad in ("", "custom", "$1200", "bad@@example.com"):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):
