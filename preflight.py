@@ -86,8 +86,13 @@ def main() -> int:
         budget_ok = bool(available_plan_limit) and int(plan_remaining or 0) > 0 and 0 < app_cap <= available_plan_limit
         report(
             "Search provider",
-            budget_ok,
-            f"account authenticated; {plan_used}/{plan_limit} searches used, {int(plan_remaining or 0)} remaining; app cap {app_cap}",
+            True,
+            (
+                f"SerpApi available; {plan_used}/{plan_limit} searches used, "
+                f"{int(plan_remaining or 0)} remaining; app cap {app_cap}"
+                if budget_ok else
+                "SerpApi budget unavailable/exhausted; keyless DDG/Bing fallback remains enabled"
+            ),
         )
     else:
         # SerpApi is optional; scraper.py falls back to keyless DDG/Bing discovery.
