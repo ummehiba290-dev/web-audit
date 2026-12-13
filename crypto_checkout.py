@@ -68,9 +68,9 @@ def package_price(package_code, custom_amount=None):
         try:
             amount = Decimal(str(custom_amount))
         except (InvalidOperation, TypeError, ValueError) as exc:
-            raise ValueError("A custom project quote between $1,000 and $4,500 is required.") from exc
-        if not amount.is_finite() or amount < Decimal("1000.00") or amount > Decimal("4500.00") or amount.quantize(Decimal("0.01")) != amount:
-            raise ValueError("Custom project checkout must be between $1,000 and $4,500, in cents.")
+            raise ValueError("A custom project quote at least $1,000 is required.") from exc
+        if not amount.is_finite() or amount < Decimal("1000.00") or amount > Decimal("99999999.99") or amount.quantize(Decimal("0.01")) != amount:
+            raise ValueError("Custom project checkout must be at least $1,000, in cents.")
         return amount
     try:
         return PACKAGE_PRICES_USD[code]
