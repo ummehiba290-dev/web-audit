@@ -118,7 +118,7 @@ def ensure_queue_empty() -> None:
     # Only sandbox-prefixed rows are relevant to the sandbox queue.
     query = (
         "client_orders?select=id,order_id,delivery_status"
-        "&order_id=like.SANDBOX-TEST-*"
+        "&order_id=like.SANDBOX-*"
         "&payment_status=eq.PAID"
         "&delivery_status=in.(QUEUED,RETRY,PROCESSING)"
         "&limit=10"
