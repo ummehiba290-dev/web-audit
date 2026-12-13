@@ -60,67 +60,121 @@ def minify_js(s):
     return rjsmin.jsmin(s)
 
 def build_optimization_zip(url, report, output_path):
-    html=read_public(url).decode("utf-8","replace"); p=Page(); p.feed(html)
-    base=urlsplit(url); assets=[]; seen=set()
-    for kind,urls in (("css",p.css),("js",p.js)):
-        for raw in urls:
-            if len(assets)>=30: break
-            u=urljoin(url,raw); q=urlsplit(u)
-            if q.scheme not in ("http","https") or q.hostname!=base.hostname: continue
-            u=urlunsplit((q.scheme,q.netloc,q.path,q.query,""))
-            if u in seen: continue
-            seen.add(u)
-            try:
-                rawdata=read_public(u,5_000_000); source=rawdata.decode("utf-8","replace")
-                optimized=minify_css(source) if kind=="css" else minify_js(source)
-                name=Path(q.path).name or f"asset-{len(assets)}.{kind}"
-                assets.append({"url":u,"type":kind,"name":name,"content":optimized,
-                               "before":len(rawdata),"after":len(optimized.encode())})
-            except Exception as exc:
-                assets.append({"url":u,"type":kind,"error":type(exc).__name__})
+    """Build a strictly non-executable client bundle; JavaScript is never packaged."""
+    from html import escape
 
-    # Many small/static sites use inline CSS and JavaScript instead of same-origin
-    # .css/.js files. Include those real page assets in the bundle as well.
-    inline_css_index = 0
+    html = read_public(url).decode("utf-8", "replace")
+    page = Page()
+    page.feed(html)
+    base = urlsplit(url)
+
+    css_chunks = []
+    seen = set()
+    css_assets = []
+    for raw in page.css:
+        if len(css_assets) >= 30:
+            break
+        asset_url = urljoin(url, raw)
+        parsed = urlsplit(asset_url)
+        if parsed.scheme not in ("http", "https") or parsed.hostname != base.hostname:
+            continue
+        asset_url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, parsed.query, ""))
+        if asset_url in seen:
+            continue
+        seen.add(asset_url)
+        try:
+            source_bytes = read_public(asset_url, 5_000_000)
+            optimized = minify_css(source_bytes.decode("utf-8", "replace"))
+            if optimized:
+                css_chunks.append(optimized)
+                css_assets.append({"url": asset_url, "bytes_before": len(source_bytes),
+                                   "bytes_after": len(optimized.encode("utf-8"))})
+        except Exception as exc:
+            css_assets.append({"url": asset_url, "error": type(exc).__name__})
+
+    # Inline styles are safe CSS deliverables; script elements and .js URLs
+    # are deliberately ignored and no JavaScript is downloaded or archived.
     for match in re.finditer(r"<style\b[^>]*>([\s\S]*?)</style\s*>", html, re.IGNORECASE):
         source = match.group(1)
         if source.strip():
-            optimized = minify_css(source)
-            assets.append({"url":url,"type":"css","name":f"inline-{inline_css_index}.css",
-                           "content":optimized,"before":len(source.encode()),
-                           "after":len(optimized.encode()),"source_kind":"inline"})
-            inline_css_index += 1
+            css_chunks.append(minify_css(source))
 
-    inline_js_index = 0
-    for match in re.finditer(r"<script\b([^>]*)>([\s\S]*?)</script\s*>", html, re.IGNORECASE):
-        attrs, source = match.group(1), match.group(2)
-        if re.search(r"\bsrc\s*=", attrs, re.IGNORECASE) or not source.strip():
-            continue
-        type_match = re.search(r"""\btype\s*=\s*["']?([^\s"' >]+)""", attrs, re.IGNORECASE)
-        script_type = type_match.group(1).lower() if type_match else "text/javascript"
-        if script_type not in ("text/javascript", "application/javascript", "module"):
-            continue
-        optimized = minify_js(source)
-        assets.append({"url":url,"type":"js","name":f"inline-{inline_js_index}.js",
-                       "content":optimized,"before":len(source.encode()),
-                       "after":len(optimized.encode()),"source_kind":"inline"})
-        inline_js_index += 1
+    schema = {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "url": page.canonical or url,
+        "name": page.title or page.meta.get("og:site_name") or (base.hostname or ""),
+    }
+    description = page.meta.get("description") or page.meta.get("og:description")
+    if description:
+        schema["description"] = description
 
-    schema={"@context":"https://schema.org","@type":"WebSite",
-            "url":p.canonical or url,"name":p.title or p.meta.get("og:site_name") or (base.hostname or "")}
-    desc=p.meta.get("description") or p.meta.get("og:description")
-    if desc: schema["description"]=desc
-    out=Path(output_path); out.parent.mkdir(parents=True,exist_ok=True)
-    manifest=[]
-    with zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED) as z:
-        z.writestr("audit/report.json",json.dumps(report,indent=2))
-        z.writestr("schema/website.jsonld",json.dumps(schema,indent=2))
-        for i,a in enumerate(assets):
-            manifest.append({k:v for k,v in a.items() if k!="content"})
-            if "content" in a: z.writestr(f"optimized/{a['type']}/{i}-{a['name']}",a["content"])
-        z.writestr("audit/assets-manifest.json",json.dumps(manifest,indent=2))
-        z.writestr("README.txt","Optimized copies and JSON-LD candidate only. Not deployed to the live website. Integrate in staging and test before production.")
-    return {"zip_path":str(out),"assets_found":len(assets),"assets_optimized":sum("content" in a for a in assets),"bytes":out.stat().st_size}
+    perf = report.get("performance_score")
+    seo = report.get("seo_score")
+    summary_html = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Website audit summary</title></head><body>
+<h1>Website audit summary</h1>
+<p><strong>Website:</strong> <a href="{url}">{url}</a></p>
+<p><strong>Mobile performance:</strong> {perf}</p>
+<p><strong>SEO:</strong> {seo}</p>
+<p><strong>Scan status:</strong> {status}</p>
+<p>This is an advisory report. No website files were changed or deployed.</p>
+</body></html>""".format(
+        url=escape(str(url), quote=True), perf=escape(str(perf if perf is not None else "Unavailable")),
+        seo=escape(str(seo if seo is not None else "Unavailable")),
+        status=escape(str(report.get("scan_status", "UNKNOWN"))),
+    )
+    guide = """UMMEHIBA ENTERPRISES — IMPLEMENTATION GUIDE
+
+This archive contains non-executable audit and implementation reference files only.
+
+1. Review audit_report.json and audit_summary.html.
+2. Review optimized_styles.css before using it. It combines minified same-origin and inline CSS found during the scan.
+3. Review schema_structured_data.json. Treat it as a candidate and validate business facts before publishing.
+4. Back up your website and test any proposed CSS or structured-data changes in a staging environment.
+5. Have your website administrator review compatibility, accessibility, caching, and SEO effects.
+6. Deploy changes only after explicit authorization and successful staging tests.
+
+SECURITY NOTE
+This ZIP intentionally contains no JavaScript files, scripts, executables, or installable code.
+No changes have been deployed to the live website.
+"""
+
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    archive_files = {
+        "audit_report.json": json.dumps(report, indent=2, ensure_ascii=False),
+        "audit_summary.html": summary_html,
+        "optimized_styles.css": "\n\n".join(x for x in css_chunks if x),
+        "schema_structured_data.json": json.dumps(schema, indent=2, ensure_ascii=False),
+        "implementation_guide.txt": guide,
+    }
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in archive_files.items():
+            archive.writestr(name, content.encode("utf-8"))
+
+    # Fail closed if any unexpected or executable member enters the archive.
+    with zipfile.ZipFile(out, "r") as archive:
+        names = set(archive.namelist())
+        expected = set(archive_files)
+        if names != expected:
+            raise RuntimeError("ZIP contents differ from the approved non-executable allowlist.")
+        if any(name.lower().endswith((".js", ".mjs", ".cjs", ".exe", ".dll", ".sh", ".bat", ".ps1", ".py")) for name in names):
+            raise RuntimeError("Executable content detected in client ZIP.")
+        for info in archive.infolist():
+            if info.file_size > 10_000_000:
+                raise RuntimeError("ZIP member exceeds the per-file safety limit.")
+
+    return {
+        "zip_path": str(out),
+        "assets_found": len(page.css),
+        "assets_optimized": len(css_chunks),
+        "css_assets": css_assets,
+        "deliverables": sorted(archive_files),
+        "executable_files": 0,
+        "bytes": out.stat().st_size,
+    }
 
 def send_delivery_email(email,url,report,zip_path):
     user=os.getenv("GMAIL_USER","").strip(); password=os.getenv("GMAIL_APP_PASSWORD","").strip()
