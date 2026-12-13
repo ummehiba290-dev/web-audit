@@ -162,7 +162,7 @@ jobs:
           CRYPTO_WALLET_ADDRESS: ${{ vars.CRYPTO_WALLET_ADDRESS }}
           CRYPTO_NETWORK: ${{ vars.CRYPTO_NETWORK }}
           CRYPTO_ASSET: ${{ vars.CRYPTO_ASSET }}
-          MAX_SENDS_PER_CYCLE: '3'
+          MAX_SENDS_PER_CYCLE: '2'
           ENABLE_AUTONOMOUS_OUTREACH: ${{ secrets.ENABLE_AUTONOMOUS_OUTREACH }}
           AUDIT_MODE: ${{ ((github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'production' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true') || (github.event_name == 'schedule' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true')) && 'false' || 'true' }}
         run: |
