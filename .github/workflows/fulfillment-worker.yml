@@ -1,0 +1,54 @@
+name: Verified Paid-Order Fulfillment Worker
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/10 * * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verified-paid-order-fulfillment
+  cancel-in-progress: false
+
+jobs:
+  deliver:
+    if: github.event_name == 'workflow_dispatch' || vars.FULFILLMENT_WORKER_READY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GMAIL_USER: ${{ secrets.GMAIL_USER }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      PAGESPEED_API_KEY: ${{ secrets.PAGESPEED_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run fulfillment unit tests
+        run: python -m unittest discover -s tests -p 'test_real_fulfillment.py' -v
+      - name: Verify required secrets before polling queue
+        run: |
+          for name in SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY GMAIL_USER GMAIL_APP_PASSWORD; do
+            eval "value=\$$name"
+            if [ -z "$value" ]; then
+              echo "::error::$name is required. No orders were processed."
+              exit 1
+            fi
+          done
+      - name: Process verified paid orders
+        run: |
+          python - <<'PY'
+          import json
+          from fulfillment.worker import execute_fulfillment_queue
+          results = execute_fulfillment_queue()
+          print(json.dumps(results, indent=2))
+          if any(item.get("status") == "FAILED_RETRY" for item in results):
+              raise SystemExit("One or more deliveries failed; they remain unmarked as delivered.")
+          PY
