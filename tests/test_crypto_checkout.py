@@ -29,7 +29,7 @@ class TestCryptoCheckout(unittest.TestCase):
     def test_public_target_url_validation(self):
         self.assertEqual(normalize_target_url("example.com"), "https://example.com")
         self.assertEqual(normalize_target_url("https://www.example.com/path"), "https://www.example.com/path")
-        for value in ("http://localhost", "http://127.0.0.1", "file:///etc/passwd", "https://user:pass@example.com"):
+        for value in ("http://localhost", "http://127.0.0.1", "http://[::1]", "file:///etc/passwd", "https://user:pass@example.com"):
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
                     normalize_target_url(value)
