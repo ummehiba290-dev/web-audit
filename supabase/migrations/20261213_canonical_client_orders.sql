@@ -75,6 +75,18 @@ do $ begin
         check ((package_type='CORE_AUDIT_FIX' and amount_usd=199.00)
           or (package_type='GROWTH_SUITE' and amount_usd=499.00)) not valid;
     end if;
+    if not exists (select 1 from pg_constraint where conname='client_orders_pay_currency_guard') then
+        alter table public.client_orders add constraint client_orders_pay_currency_guard
+        check (pay_currency='usdtbsc') not valid;
+    end if;
+    if not exists (select 1 from pg_constraint where conname='client_orders_email_normalized_guard') then
+        alter table public.client_orders add constraint client_orders_email_normalized_guard
+        check (client_email=lower(trim(client_email)) and length(client_email) between 6 and 254) not valid;
+    end if;
+    if not exists (select 1 from pg_constraint where conname='client_orders_target_url_length_guard') then
+        alter table public.client_orders add constraint client_orders_target_url_length_guard
+        check (length(target_url) between 8 and 2048) not valid;
+    end if;
 end $;
 
 create unique index if not exists client_orders_provider_payment_id_uidx
