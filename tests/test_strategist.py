@@ -61,5 +61,23 @@ class TestGeminiDraftNormalization(unittest.TestCase):
         self.assertEqual(result["body"].count("https://ummehiba290-dev.github.io/web-audit/"), 1)
 
 
+class TestOutboundContactSafety(unittest.TestCase):
+    def test_blocks_phone_numbers_and_whatsapp_variants(self):
+        from strategist import assert_no_phone_or_whatsapp
+        for value in (
+            "Call +92 300 1234567",
+            "Call +1 (415) 555-0123",
+            "WhatsApp us",
+            "https://wa.me/923001234567",
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    assert_no_phone_or_whatsapp(value)
+
+    def test_allows_non_contact_numbers(self):
+        from strategist import assert_no_phone_or_whatsapp
+        assert_no_phone_or_whatsapp("TTFB was 120 ms; this email is from Ummehiba Enterprises.")
+
+
 if __name__ == "__main__":
     unittest.main()

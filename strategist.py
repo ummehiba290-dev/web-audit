@@ -5,6 +5,17 @@ import re
 
 from ai_gateway import generate_text
 
+def assert_no_phone_or_whatsapp(text: str) -> None:
+    """Fail closed if outbound copy contains a phone number or WhatsApp reference."""
+    value = str(text or "")
+    if re.search(r"(?i)whats\s*app|wa\.me|api\.whatsapp", value):
+        raise ValueError("outbound copy contains a WhatsApp reference")
+    # Require at least nine digits so prices, years and ordinary short metrics
+    # are not mistaken for telephone numbers.
+    if re.search(r"(?<!\d)\+?\d[\d\s().-]{7,}\d(?!\d)", value):
+        raise ValueError("outbound copy contains a phone-number-like sequence")
+
+
 STRICT_JSON_SYSTEM_PROMPT = (
     "Return exactly one valid JSON object and no markdown or surrounding text. "
     'The object must contain exactly these keys, each with a string value: {"subject":"string","body":"string","tier":"string"}. '
@@ -148,7 +159,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
             print(f"[AI STRATEGIST] Model draft rejected ({type(exc).__name__}: {exc}); generic live send remains blocked.")
 
 
-    assert "+92" not in body and "whatsapp" not in body.lower() and "wa.me" not in body.lower()
+    assert_no_phone_or_whatsapp(body)
     return {"subject": subject, "body": body, "tier": tier, "ai_generated": ai_generated}
 
 
@@ -233,7 +244,7 @@ def generate_deal_closer_reply(client_message: str, lead_info: dict, intent: str
             ):
                 reply_body = generated_reply.strip()
 
-    assert "+92" not in reply_body and "whatsapp" not in reply_body.lower()
+    assert_no_phone_or_whatsapp(reply_body)
     return {
         "reply_body": reply_body,
         "is_payment_intent": is_payment,
