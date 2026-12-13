@@ -114,7 +114,7 @@ class EmailCommander:
         # Normalize legacy escaped line breaks at the final transport boundary.
         body_text = body_text.replace("\\n", "\n")
 
-        if self.user.strip().lower() != "ummehiba290@gmail.com":
+        if self.user.strip() != "ummehiba290@gmail.com":
             print("[EMAIL ERROR] Non-canonical sender identity; live dispatch blocked.")
             return False
 
@@ -149,11 +149,11 @@ class EmailCommander:
 
         if body_html:
             html_clean = re.sub(
-                r"(?is)<hr\\s*/?>\\s*<p>.*?(?:reply\\s+stop|unsubscribe).*?</p>",
+                r"(?is)<hr\s*/?>\s*<p>.*?(?:reply\s+stop|unsubscribe).*?</p>",
                 "",
                 body_html,
             )
-            html_clean = re.sub(r"(?is)<p>.*?(?:reply\\s+stop|unsubscribe).*?</p>", "", html_clean)
+            html_clean = re.sub(r"(?is)<p>.*?(?:reply\s+stop|unsubscribe).*?</p>", "", html_clean)
             body_html = html_clean.rstrip() + (
                 "<hr><p>This is an advertisement from Ummehiba Enterprises.<br>"
                 "Business mailing address: " + html_lib.escape(postal_address) + "<br>"
