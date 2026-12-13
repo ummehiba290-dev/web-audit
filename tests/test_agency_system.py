@@ -517,8 +517,10 @@ class TestUmmehibaEnterpriseEngine(unittest.TestCase):
         self.assertEqual(action_result.get("new_status"), "DEAL_ACCEPTED_AWAITING_PAYMENT")
         self.assertTrue(action_result.get("boss_alerted", False))
 
-    def test_discover_verified_leads(self):
-        leads = discover_verified_leads(query="dental clinics UK", limit=2)
+    @patch("scraper.duckduckgo_search_payload", return_value={"organic_results": []})
+    def test_discover_verified_leads(self, mocked_fallback):
+        leads = discover_verified_leads(query="dental clinics UK", limit=2, use_serpapi=False)
+        mocked_fallback.assert_called()
         self.assertIsInstance(leads, list)
         for lead in leads:
             self.assertIn("email", lead)

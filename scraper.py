@@ -8,6 +8,7 @@ from typing import List, Dict, Any
 
 from safe_http import safe_urlopen
 from country_verification import country_hint_from_domain, public_postal_address_from_jsonld, verify_business_country
+from discovery_fallback import duckduckgo_search_payload
 
 FREE_EMAIL_DOMAINS = {
     "gmail.com", "googlemail.com", "yahoo.com", "yahoo.co.uk", "outlook.com",
@@ -19,7 +20,7 @@ FIREWALLED_DOMAINS = {
     "linklaters.com", "allenandover.com", "lw.com", "skadden.com", "bakerbotts.com"
 }
 EMAIL_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.I)
-MAX_SEARCH_QUERIES = 1
+MAX_SEARCH_QUERIES = 3
 MAX_DOMAIN_CANDIDATES = 12
 
 
@@ -207,12 +208,15 @@ def get_serpapi_account_info() -> Dict[str, Any]:
         print(f"[SERPAPI ACCOUNT] Account check failed ({type(exc).__name__}); search discovery will pause safely.")
         return {}
 
-def discover_verified_leads(query: str = "small businesses needing web development", limit: int = 10) -> List[Dict[str, Any]]:
-    """Discover real public business websites through SerpAPI; never returns fabricated/demo leads."""
+def discover_verified_leads(query: str = "small businesses needing web development", limit: int = 10,
+                            use_serpapi: bool | None = None) -> List[Dict[str, Any]]:
+    """Discover real public businesses; rotate to keyless search when SerpApi is absent or unavailable."""
     api_key = os.getenv("SERPAPI_API_KEY", "").strip()
-    if not api_key:
-        print("[LEAD DISCOVERY] SERPAPI_API_KEY missing; no leads fabricated or returned.")
-        return []
+    use_paid_search = bool(api_key) and use_serpapi is not False
+    if use_serpapi is True and not api_key:
+        print("[LEAD DISCOVERY] Paid search requested but SERPAPI_API_KEY is missing; using keyless fallback.")
+    if not use_paid_search:
+        print("[LEAD DISCOVERY] Using keyless DDG/Bing provider rotation; normal evidence and compliance checks remain required.")
     try:
         limit = max(1, min(int(limit), 10))
     except (TypeError, ValueError):
@@ -223,14 +227,21 @@ def discover_verified_leads(query: str = "small businesses needing web developme
     for search_query in queries:
         if len(results) >= limit or len(seen_domains) >= MAX_DOMAIN_CANDIDATES:
             break
-        params = urllib.parse.urlencode({"engine": "google", "q": search_query, "api_key": api_key, "num": 20})
-        request = urllib.request.Request(f"{SEARCH_ENDPOINT}?{params}", headers={"User-Agent": "UmmehibaLeadResearch/1.0"})
-        try:
-            with safe_urlopen(request, timeout=15) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except Exception as exc:
-            print(f"[LEAD DISCOVERY ERROR] Search provider request failed ({type(exc).__name__}); request URL and provider response are redacted.")
-            continue
+        payload = {}
+        if use_paid_search:
+            params = urllib.parse.urlencode({"engine": "google", "q": search_query, "api_key": api_key, "num": 20})
+            request = urllib.request.Request(f"{SEARCH_ENDPOINT}?{params}", headers={"User-Agent": "UmmehibaLeadResearch/1.0"})
+            try:
+                with safe_urlopen(request, timeout=15) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                if payload.get("error") or not payload.get("organic_results"):
+                    print("[LEAD DISCOVERY] SerpApi returned no usable organic results; rotating to keyless providers.")
+                    payload = duckduckgo_search_payload(search_query)
+            except Exception as exc:
+                print(f"[LEAD DISCOVERY ERROR] SerpApi request failed ({type(exc).__name__}); rotating to keyless providers.")
+                payload = duckduckgo_search_payload(search_query)
+        else:
+            payload = duckduckgo_search_payload(search_query)
         for item in payload.get("organic_results", []):
             if len(results) >= limit or len(seen_domains) >= MAX_DOMAIN_CANDIDATES:
                 break
@@ -292,8 +303,9 @@ def discover_verified_leads(query: str = "small businesses needing web developme
 
 class LeadScraper:
     @staticmethod
-    def discover_verified_leads(query: str = "small businesses needing web development", limit: int = 10):
-        return discover_verified_leads(query, limit)
+    def discover_verified_leads(query: str = "small businesses needing web development", limit: int = 10,
+                                use_serpapi: bool | None = None):
+        return discover_verified_leads(query, limit, use_serpapi=use_serpapi)
 
     @staticmethod
     def verify_lead_email(email: str, check_mx: bool = True):

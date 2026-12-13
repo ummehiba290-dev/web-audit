@@ -13,6 +13,8 @@ from boardroom import notify_boss_payment_intent, send_cycle_telemetry
 from compliance import check_outreach_compliance
 from platform_hunter import discover_platform_opportunities
 from reputation_ramp import evaluate_email_ramp, rolling_attempts_in_last_24h, reconcile_ghost_bounces
+from agent_recovery_controller import AgentRecoveryController, retry_transient, sanitize_pending_queue
+from pipeline_watchdog import discover_with_fallback, recover_until_compliant, summarize_repairs
 
 
 class IntentResult(str):
@@ -345,6 +347,10 @@ def remove_prospect_from_pool(prospect_pool: list, email_addr: str, domain: str)
 
 def run_agency_cycle() -> Dict[str, Any]:
     cycle_started_at = datetime.now(timezone.utc).isoformat()
+    supervisor_events = []
+    recovery = AgentRecoveryController(supervisor_events)
+    for agent_name in recovery.AGENTS:
+        recovery.observe(agent_name, "STARTED", "run health monitoring initialized")
     print("=" * 60)
     print("UMMEHIBA ENTERPRISES — AUTONOMOUS SALES CYCLE")
     print("=" * 60)
@@ -352,8 +358,13 @@ def run_agency_cycle() -> Dict[str, Any]:
     guard = CryptoGuard()
     crm_state = guard.load_crm_state()
     commander = EmailCommander()
-    if not commander.audit_mode and not commander.verify_connectivity():
+    if commander.audit_mode:
+        recovery.observe("Closer", "HEALTHY", "audit mode; no live dispatch permitted")
+    elif not commander.verify_connectivity():
+        recovery.observe("Closer", "BLOCKED", "Gmail authentication failed; no live dispatch")
         raise RuntimeError("Gmail SMTP/IMAP preflight failed; live outreach blocked before any email dispatch.")
+    else:
+        recovery.observe("Closer", "HEALTHY", "Gmail SMTP/IMAP authentication verified")
     inbound_stats = process_inbound_replies(commander, crm_state)
     print(f"[*] Inbound replies: {inbound_stats['replies_processed']} | Duplicates skipped: {inbound_stats['duplicates_skipped']}")
 
@@ -387,8 +398,11 @@ def run_agency_cycle() -> Dict[str, Any]:
         search_budget_remaining = 0
         if search_key_present:
             print("[SEARCH BUDGET] SerpApi account quota could not be verified; all search discovery paused safely.")
-    run_lead_search = bool(search_key_present and search_budget_remaining > 0 and cycle_counter % 2 == 1)
-    if run_lead_search:
+    # Hunter runs every cycle. A verified SerpApi credit is used only when available;
+    # otherwise scraper.py rotates through keyless providers without exceeding paid quota.
+    run_lead_search = True
+    lead_search_use_serpapi = bool(search_key_present and search_budget_remaining > 0)
+    if lead_search_use_serpapi:
         monthly_used += 1
         search_budget_remaining -= 1
     run_platform_search = bool(search_key_present and search_budget_remaining > 0 and (cycle_counter % 6 == 0 or cycle_counter == 1))
@@ -510,7 +524,57 @@ def run_agency_cycle() -> Dict[str, Any]:
     prospects_reviewed_this_cycle = 0
     compliance_skips_this_cycle = 0
     compliance_skip_reasons = {}
-    leads_discovered = discover_verified_leads(query=queries, limit=10) if run_lead_search and queries else []
+    leads_discovered = []
+    if run_lead_search and queries:
+        def _hunter_search(query, paid):
+            return discover_with_fallback(
+                lambda: discover_verified_leads(query=query, limit=10, use_serpapi=paid),
+                lambda: discover_verified_leads(query=query, limit=10, use_serpapi=False),
+                supervisor_events,
+                "Hunter",
+            )
+        try:
+            leads_discovered = retry_transient(
+                lambda: _hunter_search(queries, lead_search_use_serpapi),
+                label="Hunter discovery",
+                attempts=2,
+                delays=(0,),
+                events=supervisor_events,
+            ) or []
+            # If the first market query yields too few compliance-eligible candidates,
+            # rotate through a bounded global niche set using keyless search only.
+            def _passes_discovery_compliance(candidate):
+                return (
+                    isinstance(candidate, dict)
+                    and candidate.get("country_verified") is True
+                    and check_outreach_compliance(candidate)[0]
+                )
+            if sum(1 for item in leads_discovered if _passes_discovery_compliance(item)) < 2:
+                recovery_queries = [
+                    "United Kingdom corporate professional services software companies official website contact",
+                    "Canada Australia UAE business services technology companies official website contact",
+                    "United States commercial contractors clinics law firms official website contact",
+                    "global B2B SaaS software agencies official company contact website",
+                ]
+                recovered = recover_until_compliant(
+                    recovery_queries,
+                    lambda query: _hunter_search(query, False),
+                    _passes_discovery_compliance,
+                    target=2,
+                    max_queries=4,
+                    events=supervisor_events,
+                    label="Hunter same-run recovery",
+                )
+                leads_discovered.extend(recovered)
+            recovery.observe(
+                "Hunter",
+                "HEALTHY" if leads_discovered else "DEGRADED",
+                f"{len(leads_discovered)} sourced candidate(s); evidence and compliance gates unchanged",
+            )
+        except Exception as exc:
+            recovery.observe("Hunter", "DEGRADED", f"discovery failed ({type(exc).__name__})")
+            supervisor_events.append(f"Hunter discovery stopped safely ({type(exc).__name__}).")
+            leads_discovered = []
     # Add every newly discovered contact to the encrypted pending queue once.
     # The queue survives AUDIT_ONLY runs and can be reconsidered after approval.
     archived_keys = {
@@ -524,7 +588,15 @@ def run_agency_cycle() -> Dict[str, Any]:
     prospect_pool = merge_discovered_prospects(
         prospect_pool, leads_discovered, existing_emails, existing_domains, suppressed
     )
+    prospect_pool, queue_repair = sanitize_pending_queue(prospect_pool)
     crm_state["prospect_pool"] = prospect_pool
+    if queue_repair["duplicates_merged"] or queue_repair["malformed"]:
+        supervisor_events.append(
+            "CRM queue sanitization: "
+            f"{queue_repair['duplicates_merged']} exact duplicate(s) merged; "
+            f"{queue_repair['malformed']} malformed item(s) skipped; "
+            f"{queue_repair['retained']} valid record(s) retained."
+        )
 
     # If every queued item fails the current compliance gate, spend at most one
     # remaining verified SerpApi search on a fresh UK/US corporate discovery.
@@ -618,7 +690,16 @@ def run_agency_cycle() -> Dict[str, Any]:
             lead["outreach_readiness_reason"] = "Website not reachable for a reliable audit"
             print(f"[LEAD SKIPPED] Website not reachable for a reliable audit: {domain}")
             continue
-        pitch = generate_pitch(lead, audit_res)
+        try:
+            pitch = generate_pitch(lead, audit_res)
+            recovery.observe(
+                "Strategist",
+                "HEALTHY" if pitch.get("ai_generated") else "DEGRADED",
+                "validated lead-specific draft generated" if pitch.get("ai_generated") else "AI draft unavailable or failed validation",
+            )
+        except Exception as exc:
+            recovery.observe("Strategist", "DEGRADED", f"draft generation failed ({type(exc).__name__})")
+            pitch = {"sendable": False, "ai_generated": False, "subject": "", "body": ""}
         lead["ai_personalization_generated"] = bool(pitch.get("ai_generated"))
         if not commander.audit_mode and not pitch.get("ai_generated"):
             lead["outreach_readiness_reason"] = "AI personalization unavailable or failed validation; generic email prohibited"
@@ -664,6 +745,8 @@ def run_agency_cycle() -> Dict[str, Any]:
         elif success:
             print(f"[AUDIT ONLY] Would contact {email_addr}; no CRM send record created.")
 
+    recovery.complete_if_started("Strategist", "cycle completed without an eligible lead requiring a draft")
+    recovery.observe("Supervisor", "HEALTHY", "cycle controls and queue checks completed")
     metrics = crm_state.setdefault("metrics", {})
     leads = crm_state.get("leads", [])
     discovered_domains = crm_state.setdefault("discovered_domains", [])
@@ -714,6 +797,8 @@ def run_agency_cycle() -> Dict[str, Any]:
     ]
     cycle_details = {
         "recent_outreach": sent_this_cycle,
+        "agent_health": recovery.snapshot(),
+        "supervisor_repairs": summarize_repairs(supervisor_events),
         "hunted_total": len(discovered_domains),
         "platform_opportunities": new_platform_opportunities[:5],
         "serpapi_searches_this_month": reported_serpapi_usage,
