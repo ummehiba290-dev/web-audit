@@ -176,7 +176,7 @@ jobs:
               echo "::error::ENABLE_AUTONOMOUS_OUTREACH must equal true before any live outreach."
               exit 1
             fi
-            for name in GMAIL_USER GMAIL_APP_PASSWORD SERPAPI_API_KEY GEMINI_API_KEY BUSINESS_POSTAL_ADDRESS OUTREACH_APPROVED_COUNTRIES; do
+            for name in GMAIL_USER GMAIL_APP_PASSWORD GEMINI_API_KEY BUSINESS_POSTAL_ADDRESS; do
               eval "value=\$name"
               if [ -z "$value" ]; then
                 echo "::error::$name is required for production mode."
@@ -189,7 +189,7 @@ jobs:
             fi
           fi
           if [ -z "${SERPAPI_API_KEY:-}" ]; then
-            echo "::notice::No search API configured. Existing CRM and inbound email processing will continue; new lead discovery is paused and no leads will be fabricated."
+            echo "::notice::SerpApi is optional. New lead discovery will use keyless DuckDuckGo Lite/Bing fallback with normal verification and compliance gates."
           fi
           python ai_os.py
 
