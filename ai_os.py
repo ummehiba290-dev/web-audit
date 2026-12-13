@@ -391,7 +391,7 @@ def run_agency_cycle() -> Dict[str, Any]:
     else:
         search_budget_remaining = 0
         if search_key_present:
-            print("[SEARCH BUDGET] SerpApi account quota could not be verified; all search discovery paused safely.")
+            print("[SEARCH BUDGET] SerpApi quota unavailable; keyless DDG/Bing discovery remains active.")
     # Hunter runs every cycle. A verified SerpApi credit is used only when available;
     # otherwise scraper.py rotates through keyless providers without exceeding paid quota.
     run_lead_search = True
