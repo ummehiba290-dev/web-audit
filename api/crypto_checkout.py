@@ -124,15 +124,15 @@ def _create_checkout(payload, remote_ip):
         raise RuntimeError("Crypto checkout is not configured yet.")
 
     order_id = str(uuid.uuid4())
-    _supabase("POST", "crypto_orders", {
-        "id": order_id,
+    _supabase("POST", "client_orders", {
+        "order_id": order_id,
         "client_email": email,
         "target_url": target_url,
-        "package_code": package_code,
+        "package_type": package_code,
         "amount_usd": str(price),
-        "status": "CREATING",
-        "payment_network": "BEP20",
-        "payment_currency": PAYMENT_CURRENCY,
+        "pay_currency": PAYMENT_CURRENCY,
+        "payment_status": "PENDING",
+        "delivery_status": "NOT_QUEUED",
     })
     try:
         invoice = _request_json(
@@ -154,16 +154,15 @@ def _create_checkout(payload, remote_ip):
         invoice_url = str(invoice.get("invoice_url", "")).strip()
         if not invoice_id or not invoice_url.startswith("https://"):
             raise RuntimeError("Payment provider did not return a valid hosted invoice.")
-        _supabase("PATCH", "crypto_orders", {
+        _supabase("PATCH", "client_orders", {
             "provider_invoice_id": invoice_id,
-            "invoice_url": invoice_url,
-            "status": "AWAITING_PAYMENT",
-        }, query="id=eq." + order_id)
+            "payment_status": "WAITING",
+        }, query="order_id=eq." + urllib.parse.quote(order_id, safe=""))
         return {"ok": True, "order_id": order_id, "invoice_url": invoice_url,
                 "amount_usd": str(price), "asset": "USDT", "network": "BEP20"}
     except Exception:
-        _supabase("PATCH", "crypto_orders", {"status": "PAYMENT_SETUP_FAILED"},
-                  query="id=eq." + order_id)
+        _supabase("PATCH", "client_orders", {"payment_status": "FAILED"},
+                  query="order_id=eq." + urllib.parse.quote(order_id, safe=""))
         raise
 
 
@@ -184,21 +183,23 @@ def _process_ipn(payload, signature):
     order_id = str(verified.get("order_id", "")).strip()
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", order_id):
         raise ValueError("Payment has no valid merchant order reference.")
-    rows = _supabase("GET", "crypto_orders", query="id=eq." + order_id + "&select=id,amount_usd,status,provider_payment_id")
+    rows = _supabase("GET", "client_orders", query="order_id=eq." + urllib.parse.quote(order_id, safe="") +
+                     "&select=order_id,amount_usd,package_type,pay_currency,payment_status,provider_payment_id")
     if not isinstance(rows, list) or len(rows) != 1:
         raise ValueError("Order was not found.")
     order = rows[0]
-    valid, reason = validate_finished_payment(order, verified)
+    validation_order = {**order, "id": order["order_id"]}
+    valid, reason = validate_finished_payment(validation_order, verified)
     if not valid:
         # Non-final states are acknowledged but never fulfilled. Mismatches remain for manual review.
         if reason == "payment_not_finished":
             return {"ok": True, "status": "PENDING"}
         raise ValueError("Payment verification failed: " + reason)
     tx_id = str(verified.get("payin_hash", "") or verified.get("outcome_hash", "") or "")
-    _supabase("POST", "rpc/mark_crypto_order_paid", {
+    _supabase("POST", "rpc/mark_client_order_paid", {
         "p_order_id": order_id,
         "p_payment_id": payment_id,
-        "p_tx_id": tx_id[:200],
+        "p_txid": tx_id[:200],
     })
     return {"ok": True, "status": "PAID_VERIFIED", "order_id": order_id}
 
