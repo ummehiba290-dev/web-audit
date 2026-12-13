@@ -237,6 +237,12 @@ def execute_fulfillment_queue():
             order = claimed[0] if isinstance(claimed, list) else claimed
             if not isinstance(order, dict) or not order.get("id"):
                 raise RuntimeError("Queue claim returned an invalid order")
+            # Defense in depth: production must never deliver sandbox-prefixed rows.
+            if str(order.get("order_id", "")).startswith("SANDBOX-"):
+                _supabase_rpc(base, key, "release_client_order_for_retry", {
+                    "p_id": order["id"], "p_error_code": "sandbox_order_blocked_by_production_worker",
+                })
+                raise RuntimeError("Production queue isolation violation: sandbox order was claimed.")
             try:
                 if not order.get("target_url") or not order.get("client_email"):
                     raise ValueError("incomplete_paid_order")
