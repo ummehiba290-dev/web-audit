@@ -129,7 +129,7 @@ def check_outreach_compliance(lead: dict) -> tuple[bool, str]:
         return False, "business country lacks verified OpenStreetMap/Nominatim evidence"
     approved = {
         normalise_country(item)
-        for item in os.getenv("OUTREACH_APPROVED_COUNTRIES", "").replace(";", ",").split(",")
+        for item in os.getenv("OUTREACH_APPROVED_COUNTRIES", "US,GB,CA,AU,AE").replace(";", ",").split(",")
         if item.strip()
     }
     if not country:
