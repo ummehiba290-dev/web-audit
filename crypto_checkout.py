@@ -6,8 +6,10 @@ an order for the paid transition.
 """
 import hashlib
 import hmac
+import ipaddress
 import json
 import re
+from urllib.parse import urlsplit
 from decimal import Decimal, InvalidOperation
 
 PAYMENT_CURRENCY = "usdtbsc"
@@ -94,3 +96,33 @@ def validate_finished_payment(order, payment):
     if not str(payment.get("payment_id", "")).strip():
         return False, "missing_payment_id"
     return True, "verified_finished_payment"
+
+
+def normalize_target_url(value):
+    """Accept a public HTTP(S) website URL; reject credentials, local/private IPs and unsafe hosts."""
+    raw = str(value or "").strip()
+    if len(raw) > 2048:
+        raise ValueError("A valid public website URL is required.")
+    candidate = raw if re.match(r"^https?://", raw, re.I) else "https://" + raw
+    try:
+        parsed = urlsplit(candidate)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+            raise ValueError
+        if parsed.username or parsed.password:
+            raise ValueError
+        host = parsed.hostname.rstrip(".").lower()
+        if host == "localhost" or "." not in host:
+            raise ValueError
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            if re.fullmatch(r"[0-9.]+", host):
+                raise
+        else:
+            if not address.is_global:
+                raise ValueError
+        if any(ord(ch) < 32 for ch in raw):
+            raise ValueError
+        return candidate
+    except Exception as exc:
+        raise ValueError("A valid public website URL is required.") from exc

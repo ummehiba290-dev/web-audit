@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ummehiba AuditOS | Instant AI Website Performance Auditor</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     body { font-family: 'Inter', sans-serif; background-color: #07090e; color: #f8fafc; }
@@ -171,14 +172,14 @@
           <label class="block text-xs text-slate-400 mb-1">Corporate Email Address</label>
           <input type="email" id="modalEmail" required placeholder="you@yourcompany.com" class="w-full px-4 py-3 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm" />
         </div>
+        <input type="text" id="websiteHoneypot" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hidden" />
         <div>
-          <label class="block text-xs text-slate-400 mb-1">Preferred Payment Method</label>
-          <select id="modalPayment" class="w-full px-4 py-3 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm">
-            <option value="Bank Wire / Wise Transfer">International Bank Wire / Wise</option>
-            <option value="PayPal Invoice">PayPal Corporate Invoice</option>
-            <option value="USDT / Crypto">USDT (TRC-20 / Binance Pay)</option>
-          </select>
+          <label class="block text-xs text-slate-400 mb-2">Payment</label>
+          <div class="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-200">USDT on BNB Smart Chain (BEP20) — secure hosted invoice</div>
+          <p class="text-xs text-slate-500 mt-2">Fixed packages only. Paid orders enter the delivery queue after independent provider verification.</p>
         </div>
+        <div id="turnstileWidget" class="min-h-16" data-sitekey="REPLACE_WITH_CLOUDFLARE_TURNSTILE_SITE_KEY"></div>
+        <p id="checkoutStatus" class="text-xs text-slate-300" role="status" aria-live="polite"></p>
         <button type="submit" class="w-full py-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition">
           Request Official Invoice & Lock Slot →
         </button>
@@ -270,24 +271,57 @@
       document.getElementById('orderModal').classList.remove('flex');
     }
 
-    document.getElementById('checkoutForm').addEventListener('submit', function(e) {
-      e.preventDefault();
-      const dom = document.getElementById('modalDomain').value.trim();
-      const em = document.getElementById('modalEmail').value.trim();
-      const pay = document.getElementById('modalPayment').value;
+    // Configure these public values after deploying the API and registering Turnstile.
+    window.UMMEHIBA_CHECKOUT_API = window.UMMEHIBA_CHECKOUT_API || 'https://YOUR-WEB-AUDIT-VERCEL-DOMAIN/api/crypto_checkout';
+    const turnstileSiteKey = document.getElementById('turnstileWidget').dataset.sitekey;
+    let turnstileWidgetId = null;
+    function renderCheckoutTurnstile() {
+      if (!window.turnstile || !turnstileSiteKey || turnstileSiteKey.startsWith('REPLACE_') || turnstileWidgetId !== null) return;
+      turnstileWidgetId = window.turnstile.render('#turnstileWidget', { sitekey: turnstileSiteKey });
+    }
+    window.addEventListener('load', renderCheckoutTurnstile);
 
-      const subject = encodeURIComponent(`INVOICE REQUEST: ${currentSelectedPackage} for ${dom}`);
-      const body = encodeURIComponent(
-        `Hello Ummehiba Engineering Team,\n\n` +
-        `I reviewed the technical audit for ${dom} and I am ready to proceed:\n\n` +
-        `• Selected Package: ${currentSelectedPackage}\n` +
-        `• Target Website: ${dom}\n` +
-        `• Client Email: ${em}\n` +
-        `• Preferred Payment Method: ${pay}\n\n` +
-        `Please send the official invoice and payment details so we can start.`
-      );
-      window.location.href = `mailto:ummehiba290@gmail.com?subject=${subject}&body=${body}`;
+    document.getElementById('checkoutForm').addEventListener('submit', async function(e) {
+      e.preventDefault();
+      const status = document.getElementById('checkoutStatus');
+      const button = this.querySelector('button[type="submit"]');
+      const targetUrl = cleanDomainName(document.getElementById('modalDomain').value);
+      const email = document.getElementById('modalEmail').value.trim();
+      if (!targetUrl) { status.textContent = 'Please enter a valid public website URL.'; return; }
+      if (document.getElementById('websiteHoneypot').value) return;
+      if (window.UMMEHIBA_CHECKOUT_API.includes('YOUR-WEB-AUDIT-VERCEL-DOMAIN')) {
+        status.textContent = 'Secure checkout is not activated yet. Please contact ummehiba290@gmail.com.';
+        return;
+      }
+      if (!window.turnstile || turnstileWidgetId === null) {
+        status.textContent = 'Security verification is not configured yet.';
+        return;
+      }
+      const token = window.turnstile.getResponse(turnstileWidgetId);
+      if (!token) { status.textContent = 'Please complete the security check.'; return; }
+      const packageCode = currentSelectedPackage.includes('$499') ? 'GROWTH_SUITE' : 'CORE_AUDIT_FIX';
+      button.disabled = true;
+      button.textContent = 'Creating secure invoice...';
+      status.textContent = 'Connecting securely to payment provider...';
+      try {
+        const response = await fetch(window.UMMEHIBA_CHECKOUT_API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'create', package: packageCode, email, target_url: targetUrl, turnstile_token: token })
+        });
+        const result = await response.json();
+        if (!response.ok || !result.ok || !result.invoice_url) throw new Error(result.error || 'Checkout is temporarily unavailable.');
+        status.textContent = 'Secure invoice created. Redirecting to payment provider...';
+        window.location.assign(result.invoice_url);
+      } catch (error) {
+        status.textContent = error.message || 'Unable to create invoice. Please try again.';
+        if (window.turnstile && turnstileWidgetId !== null) window.turnstile.reset(turnstileWidgetId);
+      } finally {
+        button.disabled = false;
+        button.textContent = 'Continue to secure USDT-BEP20 checkout →';
+      }
     });
+
   </script>
 </body>
 </html>

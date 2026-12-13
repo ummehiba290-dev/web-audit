@@ -18,6 +18,7 @@ from http.server import BaseHTTPRequestHandler
 from crypto_checkout import (
     PAYMENT_CURRENCY,
     normalize_email,
+    normalize_target_url,
     package_price,
     validate_finished_payment,
     verify_ipn_signature,
@@ -110,17 +111,23 @@ def _create_checkout(payload, remote_ip):
     if not _verify_turnstile(str(payload.get("turnstile_token", "")), remote_ip):
         raise PermissionError("Please complete the security check and try again.")
     email = normalize_email(payload.get("email"))
+    target_url = normalize_target_url(payload.get("target_url"))
     package_code = str(payload.get("package", "")).strip().upper()
     price = package_price(package_code)
     api_key = os.getenv("NOWPAYMENTS_API_KEY", "")
     callback = os.getenv("CRYPTO_WEBHOOK_URL", "")
+    if os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() != "true":
+        raise RuntimeError("Live checkout is disabled pending production verification.")
+    if os.getenv("FULFILLMENT_WORKER_READY", "").strip().lower() != "true":
+        raise RuntimeError("Checkout is disabled until the real fulfillment worker passes end-to-end tests.")
     if not api_key or not callback.startswith("https://"):
-        raise RuntimeError("Crypto checkout is not enabled yet.")
+        raise RuntimeError("Crypto checkout is not configured yet.")
 
     order_id = str(uuid.uuid4())
     _supabase("POST", "crypto_orders", {
         "id": order_id,
         "client_email": email,
+        "target_url": target_url,
         "package_code": package_code,
         "amount_usd": str(price),
         "status": "CREATING",

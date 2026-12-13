@@ -57,3 +57,31 @@ python audit_hunter.py --targets audit_targets.txt
 ## Honest operating limits
 
 No system can guarantee clients, replies, inbox placement, deals, revenue or uninterrupted 24/7 execution. GitHub Actions schedules are best-effort. Public webmail/DNS checks do not confirm mailbox existence. Only actual SMTP success is counted as sent; only a verified inbound reply is counted as a reply.
+
+## USDT-BEP20 checkout: deployment gate (not live by default)
+
+The hosted checkout API and public checkout form are prepared, but payment creation is fail-closed until the real fulfillment worker is deployed and passes end-to-end tests.
+
+Required Vercel server-side environment variables:
+- `NOWPAYMENTS_API_KEY`
+- `NOWPAYMENTS_IPN_SECRET`
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `CRYPTO_WEBHOOK_URL` (the exact HTTPS API callback URL)
+- `CHECKOUT_ALLOWED_ORIGIN` (the exact GitHub Pages origin)
+- `TURNSTILE_SECRET_KEY`
+- `ENABLE_LIVE_CHECKOUT=true` only after production verification
+- `FULFILLMENT_WORKER_READY=true` only after the real worker has passed sandbox payment, queue, delivery and failure-recovery tests
+
+Public frontend configuration in `index.html`:
+- Replace `YOUR-WEB-AUDIT-VERCEL-DOMAIN` with the deployed API origin.
+- Replace `REPLACE_WITH_CLOUDFLARE_TURNSTILE_SITE_KEY` with the public Turnstile site key.
+
+Before accepting money:
+1. Apply `supabase/migrations/20261213_crypto_checkout.sql` and `supabase/migrations/20261213_order_target_url.sql`.
+2. Configure NOWPayments for USDT on BNB Smart Chain (BEP20 / `usdtbsc`).
+3. Configure Cloudflare Turnstile and exact-origin CORS.
+4. Implement and test a real worker. Payment verification currently creates a durable queue item; it does not itself modify or deploy a client website.
+5. Require the client to authorize the source repository and hosting project before any code change or production deployment. Never ask for passwords, private keys or seed phrases in chat.
+
+A payment is not a delivered service. Only mark an order delivered after the real work, QA, deployment (where authorized), and client email delivery have each been verified.
