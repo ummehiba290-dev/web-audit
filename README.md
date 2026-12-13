@@ -85,3 +85,16 @@ Before accepting money:
 5. Require the client to authorize the source repository and hosting project before any code change or production deployment. Never ask for passwords, private keys or seed phrases in chat.
 
 A payment is not a delivered service. Only mark an order delivered after the real work, QA, deployment (where authorized), and client email delivery have each been verified.
+
+
+## Real audit and verified fulfillment worker
+
+The fulfillment worker now:
+- Calls Google PageSpeed Insights Lighthouse on mobile and records the returned performance/SEO scores, LCP, server-response-time (TTFB proxy) and failed SEO audits. Missing metrics remain unavailable.
+- Fetches bounded same-origin CSS/JS assets from the public website, minifies CSS and JavaScript, and packages the actual report, asset manifest and Website JSON-LD candidate into a per-order ZIP.
+- Sends the ZIP as an email attachment through Gmail SMTP. The worker records a generated RFC Message-ID only after SMTP accepts the recipient; it marks the database order DELIVERED only after the Supabase update returns the matching Message-ID and DELIVERED state.
+- Does not modify or deploy the client's live site. The ZIP is an integration bundle; production changes require client-authorized repository/hosting access and a separate tested deployment.
+
+Apply `supabase/migrations/20261213_real_fulfillment.sql` after the crypto checkout migration. Set GitHub Actions secrets `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, and optionally `PAGESPEED_API_KEY`. Set repository variable `FULFILLMENT_WORKER_READY=true` only after applying migrations and completing an end-to-end sandbox order. The worker schedule is every 10 minutes and remains gated by that variable; manual dispatch requires the same credentials.
+
+Important: SMTP acceptance plus a valid Message-ID proves the sending server accepted the message, not that the recipient opened it or that it reached the inbox. The database status means SMTP accepted the message and the delivery record was verified, not that live-site deployment occurred.
