@@ -121,14 +121,17 @@ def _create_checkout(payload, remote_ip):
     target_url = normalize_target_url(payload.get("target_url"))
     package_code = str(payload.get("package", "")).strip().upper()
     price = package_price(package_code, payload.get("custom_amount_usd"))
-    api_key = os.getenv("NOWPAYMENTS_API_KEY", "")
-    callback = os.getenv("CRYPTO_WEBHOOK_URL", "")
+    api_key = os.getenv("NOWPAYMENTS_API_KEY", "").strip()
+    ipn_secret = os.getenv("NOWPAYMENTS_IPN_SECRET", "").strip()
+    supabase_url = os.getenv("SUPABASE_URL", "").strip()
+    supabase_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    callback = os.getenv("CRYPTO_WEBHOOK_URL", "").strip()
     if os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() != "true":
         raise RuntimeError("Live checkout is disabled pending production verification.")
     if os.getenv("FULFILLMENT_WORKER_READY", "").strip().lower() != "true":
         raise RuntimeError("Checkout is disabled until the real fulfillment worker passes end-to-end tests.")
-    if not api_key or not callback.startswith("https://"):
-        raise RuntimeError("Crypto checkout is not configured yet.")
+    if not all((api_key, ipn_secret, supabase_url, supabase_key)) or not callback.startswith("https://"):
+        raise RuntimeError("Crypto checkout is missing a required payment, IPN, database, or HTTPS callback setting.")
 
     order_id = str(uuid.uuid4())
     _supabase("POST", "client_orders", {
@@ -209,7 +212,9 @@ def _send_verified_payment_alert(order_id, payment_id, tx_id, amount, package):
 
 
 def _process_ipn(payload, signature):
-    secret = os.getenv("NOWPAYMENTS_IPN_SECRET", "")
+    secret = os.getenv("NOWPAYMENTS_IPN_SECRET", "").strip()
+    if not secret:
+        raise RuntimeError("NOWPayments IPN verification is not configured.")
     if not verify_ipn_signature(payload, signature, secret):
         raise PermissionError("Invalid payment notification signature.")
     payment_id = str(payload.get("payment_id", "")).strip()
