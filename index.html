@@ -445,12 +445,21 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'create', package: packageCode, custom_amount_usd: customAmount, email, target_url: targetUrl, turnstile_token: token })
         });
-        const result = await response.json();
-        if (!response.ok || !result.ok || !result.invoice_url) throw new Error(result.error || 'Checkout is temporarily unavailable.');
+        const responseText = await response.text();
+        let result;
+        try {
+          result = responseText ? JSON.parse(responseText) : {};
+        } catch (_) {
+          throw new Error('Checkout server returned HTTP ' + response.status + ' with a non-JSON response. Please contact support.');
+        }
+        if (!response.ok || !result.ok || !result.invoice_url) {
+          const detail = result.error || result.message || result.detail;
+          throw new Error('Checkout HTTP ' + response.status + ': ' + (detail || 'Invoice could not be created.'));
+        }
         status.textContent = 'Secure invoice created. Redirecting to payment provider...';
         window.location.assign(result.invoice_url);
       } catch (error) {
-        status.textContent = error.message || 'Unable to create invoice. Please try again.';
+        status.textContent = (error && error.message) ? error.message : 'Unable to create invoice. Please try again. Check your connection and retry.';
         if (window.turnstile && turnstileWidgetId !== null) window.turnstile.reset(turnstileWidgetId);
       } finally {
         button.disabled = false;
