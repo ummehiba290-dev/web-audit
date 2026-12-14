@@ -44,7 +44,7 @@ jobs:
           from pathlib import Path
           import xml.etree.ElementTree as ET
           raw = Path("/tmp/site-check/sitemap.xml").read_bytes()
-          assert not raw.startswith(b"\\xef\\xbb\\xbf"), "UTF-8 BOM detected"
+          assert not raw.startswith(bytes.fromhex("efbbbf")), "UTF-8 BOM detected"
           text = raw.decode("utf-8", errors="strict")
           root = ET.fromstring(text)
           expected = "{http://www.sitemaps.org/schemas/sitemap/0.9}urlset"
