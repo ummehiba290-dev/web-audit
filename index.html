@@ -294,45 +294,16 @@
     }
 
     async function runLightweightDiagnostics(url) {
-      const parsedUrl = new URL(url);
-      const diagnostics = {
-        https: parsedUrl.protocol === 'https:' ? 'HTTPS URL selected' : 'HTTP URL — HTTPS upgrade recommended',
-        ttfb: 'Not measurable from this browser context',
-        viewport: 'Not measurable unless the site permits cross-origin inspection',
-        metadata: 'Not measurable unless the site permits cross-origin inspection'
+      // Never fetch an arbitrary prospect URL directly from this browser page.
+      // The PageSpeed provider performs its own remote fetch; when unavailable,
+      // fail closed and report these fields as unmeasured.
+      const parsed = new URL(url);
+      return {
+        https: parsed.protocol === 'https:' ? 'HTTPS URL selected (response not verified)' : 'HTTP URL selected — HTTPS upgrade recommended',
+        ttfb: 'Not measured — browser-side target fetch disabled for SSRF protection',
+        viewport: 'Not measured — browser-side target fetch disabled for SSRF protection',
+        metadata: 'Not measured — browser-side target fetch disabled for SSRF protection'
       };
-      const startedAt = performance.now();
-      try {
-        const response = await fetch(url, {
-          method: 'GET',
-          mode: 'cors',
-          cache: 'no-store',
-          redirect: 'follow',
-          signal: AbortSignal.timeout(12000)
-        });
-        const elapsed = Math.round(performance.now() - startedAt);
-        const html = await response.text();
-        const doc = new DOMParser().parseFromString(html, 'text/html');
-        const viewport = doc.querySelector('meta[name="viewport"]');
-        const description = doc.querySelector('meta[name="description"]');
-        const canonical = doc.querySelector('link[rel="canonical"]');
-        const schema = doc.querySelector('script[type="application/ld+json"]');
-        diagnostics.ttfb = 'Browser response time: ' + elapsed + ' ms (approximate; includes network/body transfer)';
-        diagnostics.viewport = viewport ? 'Viewport meta tag found' : 'Viewport meta tag missing';
-        diagnostics.metadata = [
-          doc.title ? 'Title found' : 'Title missing',
-          description ? 'Meta description found' : 'Meta description missing',
-          canonical ? 'Canonical URL found' : 'Canonical URL missing',
-          schema ? 'JSON-LD schema found' : 'JSON-LD schema missing'
-        ].join(' · ');
-        diagnostics.https = new URL(response.url || url).protocol === 'https:' ? 'HTTPS response confirmed' : 'Final response is not HTTPS';
-        diagnostics.httpStatus = 'HTTP ' + response.status;
-      } catch (error) {
-        diagnostics.ttfb = 'Unavailable: target blocks browser cross-origin inspection or did not respond';
-        diagnostics.viewport = 'Unavailable — cross-origin access blocked';
-        diagnostics.metadata = 'Unavailable — cross-origin access blocked';
-      }
-      return diagnostics;
     }
 
     async function runWebsiteAudit(rawUrl) {
