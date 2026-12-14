@@ -31,10 +31,16 @@ def schedule_followups(lead: dict, sent_at: str) -> int:
         raise ValueError("A valid confirmed first-contact sent_at timestamp is required")
     if lead.get("status") != "PITCHED":
         raise ValueError("Follow-ups can only be scheduled after a confirmed first-contact send")
-    lead["followups"] = [
+    lead["followups"] = [{
+        "step": "INITIAL_AUDIT_PITCH",
+        "label": "Day 1: Initial Measured Audit Findings Pitch",
+        "due_at": start.isoformat(),
+        "sent_at": start.isoformat(),
+        "status": "SENT",
+    }] + [
         {
             "step": step,
-            "label": label,
+            "label": ("Day 3: " if days == 3 else "Day 7: ") + label,
             "due_at": (start + timedelta(days=days)).isoformat(),
             "status": "PENDING",
         }
