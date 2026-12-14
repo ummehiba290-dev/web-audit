@@ -3,6 +3,7 @@ import json, os, re, smtplib, tempfile, uuid, zipfile
 from pathlib import Path
 from urllib.parse import urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import Request
+from guardian import notify_red_alert, retry_operation
 from email.message import EmailMessage
 from email.utils import make_msgid
 from html.parser import HTMLParser
@@ -12,9 +13,11 @@ PSI="https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
 def read_public(url, limit=2_000_000, timeout=25):
     validate_public_http_url(url)
     req=Request(url,headers={"User-Agent":"UmmehibaAuditBot/1.0","Accept":"*/*"})
-    with safe_urlopen(req,timeout=timeout) as r:
-        data=r.read(limit+1)
-        if len(data)>limit: raise ValueError("Resource exceeds configured size limit")
+    def _fetch():
+        with safe_urlopen(req, timeout=timeout) as response:
+            return response.read(limit + 1)
+    data = retry_operation(_fetch, component="fulfillment.http_read")
+    if len(data)>limit: raise ValueError("Resource exceeds configured size limit")
         return data
 
 class Page(HTMLParser):
@@ -298,6 +301,25 @@ def execute_fulfillment_queue():
                     })
                 except Exception:
                     pass
+                notify_red_alert(
+                    "fulfillment.order_delivery",
+                    exc,
+                    "Inspect the order and delivery logs. The order was released for retry; verify SMTP acceptance and Supabase state before any manual replay.",
+                )
                 results.append({"id": order["id"], "status": "FAILED_RETRY",
                                 "error": type(exc).__name__})
     return results
+
+
+def execute_fulfillment_queue_guarded():
+    """Guarded worker entrypoint: fatal queue/service errors page the operator."""
+    try:
+        return execute_fulfillment_queue()
+    except Exception as exc:
+        notify_red_alert(
+            "fulfillment.worker",
+            exc,
+            "Check Supabase URL/service-role permissions and Gmail authentication. Pause fulfillment until service and queue state are verified.",
+        )
+        raise
+
