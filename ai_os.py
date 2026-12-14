@@ -15,7 +15,7 @@ from platform_hunter import discover_platform_opportunities
 from reputation_ramp import evaluate_email_ramp, rolling_attempts_in_last_24h, reconcile_ghost_bounces
 from agent_recovery_controller import AgentRecoveryController, retry_transient, sanitize_pending_queue
 from pipeline_watchdog import discover_with_fallback, recover_until_compliant, summarize_repairs
-from guardian import notify_red_alert
+from guardian import notify_red_alert, ensure_compliant_pitch
 
 
 class IntentResult(str):
@@ -472,25 +472,16 @@ def run_agency_cycle() -> Dict[str, Any]:
             # Rotate one market/sector query per eligible run to stay within the
             # monthly provider budget while still covering global markets over time.
             query_catalog = [
-                "small business website redesign United States", "professional services web development United Kingdom",
-                "clinic website performance Australia", "B2B automation agency Canada",
-                "ecommerce platform development United Arab Emirates", "business website redesign Japan",
-                "law firm client portal development Germany", "accounting firm automation Netherlands",
-                "hotel booking website development Singapore", "property management software Saudi Arabia",
-                "manufacturing ERP integration India", "logistics software development New Zealand",
-                "education platform development Ireland", "healthcare website accessibility France",
-                "finance business portal development Switzerland", "construction company CRM automation South Africa",
-                "retail ecommerce redesign Sweden", "SaaS product development Norway",
-                "recruitment agency automation Spain", "consulting firm website development Italy",
-                "wholesale B2B portal development Malaysia", "travel company booking automation Thailand",
-                "insurance broker client portal Poland", "real estate website development Qatar",
-                "automotive dealer CRM integration Mexico", "nonprofit website modernization Brazil",
-                "professional training platform Indonesia", "industrial supplier ecommerce Turkey",
-                "business process automation Philippines", "enterprise web application development South Korea",
-                "small business website redesign Portugal", "digital agency overflow development Belgium",
-                "clinic appointment automation Austria", "B2B SaaS integration Denmark",
-                "custom software development Finland", "web application modernization Czech Republic",
-                "business website redesign Greece", "ecommerce development Vietnam"
+                "independent dental clinic dentist practice website United States",
+                "local medical clinic physiotherapy practice website United Kingdom",
+                "independent accounting firm bookkeeping tax practice Canada",
+                "local roofing plumbing electrical HVAC contractor Australia",
+                "small logistics freight courier company Dubai United Arab Emirates",
+                "independent digital marketing web agency small business United States",
+                "local dental clinic and orthodontist practice Canada",
+                "small construction contractor electrician plumber United Kingdom",
+                "independent accounting and tax advisory firm Australia",
+                "local freight forwarding logistics SMB United Arab Emirates",
             ]
             try:
                 search_cursor = int(crm_state.get("lead_search_cursor", 0)) % len(query_catalog)
@@ -546,10 +537,10 @@ def run_agency_cycle() -> Dict[str, Any]:
                 )
             if sum(1 for item in leads_discovered if _passes_discovery_compliance(item)) < 2:
                 recovery_queries = [
-                    "United Kingdom corporate professional services software companies official website contact",
-                    "Canada Australia UAE business services technology companies official website contact",
-                    "United States commercial contractors clinics law firms official website contact",
-                    "global B2B SaaS software agencies official company contact website",
+                    "independent dentists medical clinics accounting firms contractors United Kingdom official website contact",
+                    "local logistics freight companies dental clinics accounting practices Canada Australia official contact",
+                    "US local roofing plumbing electrical contractors dental clinics accounting firms official website",
+                    "Dubai UAE local medical clinics logistics contractors accounting firms official website contact",
                 ]
                 recovered = recover_until_compliant(
                     recovery_queries,
@@ -679,10 +670,14 @@ def run_agency_cycle() -> Dict[str, Any]:
         if not compliant:
             compliance_skips_this_cycle += 1
             compliance_skip_reasons[compliance_reason] = compliance_skip_reasons.get(compliance_reason, 0) + 1
-            prospect_pool = archive_unqualified_lead(lead, prospect_pool, crm_state, compliance_reason, checked_at)
+            # Keep verified public SMB contacts in encrypted CRM for review/re-evaluation.
+            # A compliance hold must never become an outbound-send permission.
+            lead["status"] = "HELD_COMPLIANCE"
+            lead["outreach_ready"] = False
+            lead["outreach_readiness_reason"] = compliance_reason
+            lead["held_at"] = checked_at
             crm_state["prospect_pool"] = prospect_pool
-            archived_keys.add((email_addr, domain))
-            print(f"[LEAD ARCHIVED] Compliance failed; removed from active queue: {domain} ({compliance_reason}).")
+            print(f"[LEAD HELD] Preserved in encrypted CRM; live dispatch blocked: {domain} ({compliance_reason}).")
             continue
         # Eligibility means the configured compliance gate passed; it is not a
         # legal opinion or a substitute for country-specific human review.
@@ -693,21 +688,33 @@ def run_agency_cycle() -> Dict[str, Any]:
             lead["outreach_readiness_reason"] = "Website not reachable for a reliable audit"
             print(f"[LEAD SKIPPED] Website not reachable for a reliable audit: {domain}")
             continue
+        postal_address = os.getenv("BUSINESS_POSTAL_ADDRESS", "").strip()
         try:
             pitch = generate_pitch(lead, audit_res)
-            recovery.observe(
-                "Strategist",
-                "HEALTHY" if pitch.get("ai_generated") else "DEGRADED",
-                "validated lead-specific draft generated" if pitch.get("ai_generated") else "AI draft unavailable or failed validation",
-            )
         except Exception as exc:
-            recovery.observe("Strategist", "DEGRADED", f"draft generation failed ({type(exc).__name__})")
+            recovery.observe("Strategist", "DEGRADED", f"draft generation failed ({type(exc).__name__}); Guardian fallback engaged")
             pitch = {"sendable": False, "ai_generated": False, "subject": "", "body": ""}
-        lead["ai_personalization_generated"] = bool(pitch.get("ai_generated"))
-        if not commander.audit_mode and not pitch.get("ai_generated"):
-            lead["outreach_readiness_reason"] = "AI personalization unavailable or failed validation; generic email prohibited"
-            print(f"[LEAD SKIPPED] AI personalization unavailable; no generic live email sent to {email_addr}.")
+        # Guardian validates identity, target-domain reference, London postal
+        # address, advertising disclosure and STOP opt-out; deterministic drafts
+        # are allowed only after this independent validation succeeds.
+        pitch = ensure_compliant_pitch(pitch, lead, audit_res, postal_address)
+        body = str(pitch.get("body", ""))
+        guardian_valid = bool(
+            pitch.get("subject") and body
+            and "ummehiba290@gmail.com" in body
+            and domain.casefold() in body.casefold()
+            and postal_address and postal_address.casefold() in body.casefold()
+            and "london" in postal_address.casefold()
+            and "reply stop" in body.casefold()
+            and "business solicitation/advertisement" in body.casefold()
+        )
+        if not guardian_valid:
+            lead["outreach_readiness_reason"] = "Guardian draft validation failed; dispatch blocked"
+            recovery.observe("Guardian", "BLOCKED", "draft identity/address/domain/opt-out validation failed")
             continue
+        recovery.observe("Strategist", "HEALTHY", "AI or Guardian deterministic draft passed independent dispatch validation")
+        lead["ai_personalization_generated"] = bool(pitch.get("ai_generated"))
+        lead["guardian_draft_validated"] = True
         lead["outreach_ready"] = True
         lead["outreach_readiness_reason"] = "Compliance, website, and personalized-draft checks passed"
         attempt = None
