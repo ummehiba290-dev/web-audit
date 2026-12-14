@@ -6,7 +6,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 from typing import Optional, Dict, Any
 
-PORTFOLIO_URL = "https://ummehiba290-dev.github.io/portfolio/"
+AUDITOS_URL = "https://ummehiba290-dev.github.io/web-audit/"
 
 
 def _mask_client_email(value: str) -> str:
@@ -26,7 +26,7 @@ def notify_boss_payment_intent(client_email: str, amount: str = "Not specified b
         print("[BOARDROOM ERROR] Discord webhook missing; alert not delivered.")
         return False
     payload = {
-        "content": "🚨 UMME HIBA GLOBAL AGENCY ENGINE — HUMAN ACTION REQUIRED",
+        "content": "🚨 UMMEHIBA AUDITOS™ — HUMAN ACTION REQUIRED",
         "embeds": [{
             "title": "🚨 PAYMENT STAGE / DEAL REVIEW",
             "color": 15158332,
@@ -38,7 +38,7 @@ def notify_boss_payment_intent(client_email: str, amount: str = "Not specified b
                 {"name": "Configured Crypto Wallet (internal alert only)", "value": (f"{os.getenv('CRYPTO_ASSET', '').strip()} on {os.getenv('CRYPTO_NETWORK', 'network not configured').strip()}\n{os.getenv('CRYPTO_WALLET_ADDRESS', 'Wallet not configured').strip()}\nVerify the transaction on the correct chain before marking paid." if os.getenv("CRYPTO_WALLET_ADDRESS", "").strip() else "Not configured; do not send funds until the company confirms payment instructions."), "inline": False},
                 {"name": "Required Human Action", "value": "Verify accepted scope, written quotation, timeline and payment terms. No invoice or payment request is sent automatically.", "inline": False}
             ],
-            "footer": {"text": "UMME HIBA • GLOBAL AGENCY ENGINE"}
+            "footer": {"text": "UMMEHIBA AUDITOS™ • HUMAN PAYMENT REVIEW"}
         }]
     }
     return _post_discord(url, payload, "PAYMENT ALERT")
