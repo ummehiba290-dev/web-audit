@@ -4,6 +4,7 @@ import os
 import re
 
 from ai_gateway import generate_text
+from guardian import ensure_compliant_pitch
 
 def assert_no_phone_or_whatsapp(text: str) -> None:
     """Fail closed if outbound copy contains a phone number or WhatsApp reference."""
@@ -159,8 +160,12 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
             print(f"[AI STRATEGIST] Model draft rejected ({type(exc).__name__}: {exc}); generic live send remains blocked.")
 
 
-    assert_no_phone_or_whatsapp(body)
-    return {"subject": subject, "body": body, "tier": tier, "ai_generated": ai_generated}
+    guarded = ensure_compliant_pitch(
+        {"subject": subject, "body": body, "tier": tier, "ai_generated": ai_generated},
+        lead, audit, postal_address,
+    )
+    assert_no_phone_or_whatsapp(guarded["body"])
+    return guarded
 
 
 def generate_cold_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
