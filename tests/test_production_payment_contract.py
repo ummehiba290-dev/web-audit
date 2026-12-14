@@ -22,7 +22,7 @@ class ProductionPaymentContractTests(unittest.TestCase):
         # atomic RPCs; it must not issue direct table writes or bypass row leases.
         self.assertIn('"claim_next_client_order"', worker)
         self.assertIn('"mark_client_order_delivered"', worker)
-        self.assertIn('"client_orders"', schema)
+        self.assertIn("public.client_orders", schema)
         self.assertRegex(schema, r"create table if not exists public\.client_orders")
         self.assertIn("provider_invoice_id", schema)
         self.assertIn("target_url", schema)
