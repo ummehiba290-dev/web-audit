@@ -21,7 +21,7 @@ def _redact(value: str) -> str:
     text = re.sub(r"(?i)(api[_-]?key|token|password|secret|authorization)\s*[:=]\s*[^\s,;]+", r"\1=[REDACTED]", text)
     text = re.sub(r"(?i)Bearer\s+[A-Za-z0-9._~+/-]+=*", "Bearer [REDACTED]", text)
     text = re.sub(r"https?://[^/@\s]+:[^/@\s]+@", "https://[REDACTED]@", text)
-    return text[:1800]
+    return text[:650]
 
 
 def _webhooks():
