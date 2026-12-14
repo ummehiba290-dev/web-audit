@@ -284,6 +284,48 @@
       return { speed: Math.round(categories.performance.score * 100), seo: Math.round(categories.seo.score * 100) };
     }
 
+    async function runLightweightDiagnostics(url) {
+      const parsedUrl = new URL(url);
+      const diagnostics = {
+        https: parsedUrl.protocol === 'https:' ? 'HTTPS URL selected' : 'HTTP URL — HTTPS upgrade recommended',
+        ttfb: 'Not measurable from this browser context',
+        viewport: 'Not measurable unless the site permits cross-origin inspection',
+        metadata: 'Not measurable unless the site permits cross-origin inspection'
+      };
+      const startedAt = performance.now();
+      try {
+        const response = await fetch(url, {
+          method: 'GET',
+          mode: 'cors',
+          cache: 'no-store',
+          redirect: 'follow',
+          signal: AbortSignal.timeout(12000)
+        });
+        const elapsed = Math.round(performance.now() - startedAt);
+        const html = await response.text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const viewport = doc.querySelector('meta[name="viewport"]');
+        const description = doc.querySelector('meta[name="description"]');
+        const canonical = doc.querySelector('link[rel="canonical"]');
+        const schema = doc.querySelector('script[type="application/ld+json"]');
+        diagnostics.ttfb = 'Browser response time: ' + elapsed + ' ms (approximate; includes network/body transfer)';
+        diagnostics.viewport = viewport ? 'Viewport meta tag found' : 'Viewport meta tag missing';
+        diagnostics.metadata = [
+          doc.title ? 'Title found' : 'Title missing',
+          description ? 'Meta description found' : 'Meta description missing',
+          canonical ? 'Canonical URL found' : 'Canonical URL missing',
+          schema ? 'JSON-LD schema found' : 'JSON-LD schema missing'
+        ].join(' · ');
+        diagnostics.https = new URL(response.url || url).protocol === 'https:' ? 'HTTPS response confirmed' : 'Final response is not HTTPS';
+        diagnostics.httpStatus = 'HTTP ' + response.status;
+      } catch (error) {
+        diagnostics.ttfb = 'Unavailable: target blocks browser cross-origin inspection or did not respond';
+        diagnostics.viewport = 'Unavailable — cross-origin access blocked';
+        diagnostics.metadata = 'Unavailable — cross-origin access blocked';
+      }
+      return diagnostics;
+    }
+
     async function runWebsiteAudit(rawUrl) {
       const url = cleanDomainName(rawUrl);
       const fallbackMessage = document.getElementById('auditFallbackMessage');
@@ -312,11 +354,24 @@
         resultsDashboard.scrollIntoView({ behavior: 'smooth' });
       } catch (error) {
         const rateLimited = /429|rate.?limit|quota|RESOURCE_EXHAUSTED/i.test(String(error && error.message || error));
-        fallbackMessage.textContent = rateLimited
-          ? 'Google PageSpeed is temporarily rate-limited after automatic retries. No score was estimated. Please retry in a few minutes or select a package below to continue.'
-          : 'Live measurement is temporarily unavailable. No estimated score was substituted. Please retry or select a package below to continue.';
+        loadingStatus.textContent = 'PageSpeed unavailable — running lightweight diagnostics...';
+        const quick = await runLightweightDiagnostics(url);
+        auditedDomain.textContent = new URL(url).hostname;
+        document.getElementById('scoreSpeed').textContent = 'N/A';
+        document.getElementById('scoreSeo').textContent = 'N/A';
+        document.getElementById('scoreAi').textContent = 'N/A';
+        document.getElementById('scoreLoss').textContent = 'Not measured';
+        document.getElementById('modalDomain').value = url;
+        fallbackMessage.textContent = (rateLimited
+          ? 'PageSpeed rate limit (HTTP 429). Lightweight fallback results: '
+          : 'PageSpeed measurement unavailable. Lightweight fallback results: ') +
+          'HTTPS: ' + quick.https + '. TTFB: ' + quick.ttfb + '. Mobile viewport: ' +
+          quick.viewport + '. Metadata: ' + quick.metadata +
+          (quick.httpStatus ? '. ' + quick.httpStatus : '') +
+          '. These are diagnostics, not PageSpeed scores.';
         fallbackMessage.classList.remove('hidden');
-        resultsDashboard.classList.add('hidden');
+        resultsDashboard.classList.remove('hidden');
+        resultsDashboard.scrollIntoView({ behavior: 'smooth' });
       } finally {
         loadingBox.classList.add('hidden');
       }
