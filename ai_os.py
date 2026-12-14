@@ -15,6 +15,7 @@ from platform_hunter import discover_platform_opportunities
 from reputation_ramp import evaluate_email_ramp, rolling_attempts_in_last_24h, reconcile_ghost_bounces
 from agent_recovery_controller import AgentRecoveryController, retry_transient, sanitize_pending_queue
 from pipeline_watchdog import discover_with_fallback, recover_until_compliant, summarize_repairs
+from guardian import notify_red_alert
 
 
 class IntentResult(str):
@@ -838,4 +839,11 @@ AgencyAIOS = AIOS
 
 
 if __name__ == "__main__":
-    run_agency_cycle()
+    try:
+        run_agency_cycle()
+    except Exception as exc:
+        notify_red_alert(
+            "agency.sales_cycle", exc,
+            "Inspect the failed service and credentials in GitHub Actions. Keep outreach disabled until no-send preflight passes; do not replay an uncertain SMTP send.",
+        )
+        raise
