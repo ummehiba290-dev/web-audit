@@ -25,17 +25,32 @@ from crypto_checkout import (
 )
 
 
+def _cors_headers(handler):
+    """Attach CORS headers consistently to every API response."""
+    configured_origin = os.getenv(
+        "CHECKOUT_ALLOWED_ORIGIN", "https://ummehiba290-dev.github.io"
+    ).strip()
+    request_origin = handler.headers.get("Origin", "").strip()
+    # Reflect only the configured browser origin. For non-browser callers
+    # (for example provider IPNs and curl without Origin), use the wildcard.
+    allowed_origin = configured_origin if request_origin == configured_origin else "*"
+    handler.send_header("Access-Control-Allow-Origin", allowed_origin)
+    handler.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+    handler.send_header(
+        "Access-Control-Allow-Headers",
+        "Content-Type, X-Turnstile-Token, Authorization, X-Nowpayments-Sig"
+    )
+    handler.send_header("Access-Control-Max-Age", "600")
+    handler.send_header("Vary", "Origin")
+
+
 def _json_response(handler, status, payload):
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     handler.send_response(status)
     handler.send_header("Content-Type", "application/json; charset=utf-8")
     handler.send_header("Cache-Control", "no-store")
     handler.send_header("X-Content-Type-Options", "nosniff")
-    origin = os.getenv("CHECKOUT_ALLOWED_ORIGIN", "").strip()
-    request_origin = handler.headers.get("Origin", "")
-    if origin and request_origin == origin:
-        handler.send_header("Access-Control-Allow-Origin", origin)
-        handler.send_header("Vary", "Origin")
+    _cors_headers(handler)
     handler.send_header("Content-Length", str(len(body)))
     handler.end_headers()
     handler.wfile.write(body)
@@ -261,14 +276,9 @@ def _process_ipn(payload, signature):
 
 class handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
-        origin = os.getenv("CHECKOUT_ALLOWED_ORIGIN", "").strip()
-        self.send_response(204)
-        if origin and self.headers.get("Origin", "") == origin:
-            self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
-            self.send_header("Vary", "Origin")
-        self.send_header("Access-Control-Max-Age", "600")
+        self.send_response(200)
+        _cors_headers(self)
+        self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_GET(self):
