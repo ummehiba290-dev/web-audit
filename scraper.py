@@ -329,6 +329,101 @@ def discover_verified_leads(query: str = "small businesses needing web developme
     return results[:limit]
 
 
+def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
+    """One-request-per-cycle Nominatim POI discovery; contacts and MX remain verified separately."""
+    from datetime import datetime, timezone
+    markets = [
+        ("US", "United States", "Dallas, Texas", "craft=roofer"),
+        ("GB", "United Kingdom", "Manchester, England", "plumbers"),
+        ("CA", "Canada", "Toronto, Ontario", "dentists"),
+        ("AU", "Australia", "Melbourne, Victoria", "electricians"),
+        ("AE", "United Arab Emirates", "Dubai", "business services"),
+    ]
+    try:
+        limit = max(1, min(int(limit), 10))
+        run_number = max(0, int(os.getenv("GITHUB_RUN_NUMBER", "0") or 0))
+    except (TypeError, ValueError):
+        limit, run_number = 10, 0
+    code, country_name, city, category = markets[run_number % len(markets)]
+    query = f"{category}, {city}, {country_name}"
+    params = urllib.parse.urlencode({
+        "q": query, "countrycodes": code.lower(), "format": "jsonv2",
+        "addressdetails": 1, "extratags": 1, "namedetails": 1,
+        "limit": min(50, max(10, limit * 5)),
+    })
+    request = urllib.request.Request(
+        "https://nominatim.openstreetmap.org/search?" + params,
+        headers={
+            "User-Agent": "UmmehibaLeadResearch/1.0 (business discovery; https://ummehiba290-dev.github.io/portfolio/; contact: ummehiba290@gmail.com)",
+            "Accept": "application/json", "Accept-Language": "en",
+            "From": "ummehiba290@gmail.com",
+        },
+    )
+    try:
+        with safe_urlopen(request, timeout=25) as response:
+            payload = json.loads(response.read(2_000_000).decode("utf-8", errors="replace"))
+        if not isinstance(payload, list):
+            return []
+    except Exception as exc:
+        print(f"[NOMINATIM] {code} {city} request unavailable ({type(exc).__name__}); no candidates accepted.")
+        return []
+
+    results, seen_domains, seen_emails = [], set(), set()
+    for place in payload:
+        if len(results) >= limit or not isinstance(place, dict):
+            break
+        addr = place.get("address") if isinstance(place.get("address"), dict) else {}
+        tags = place.get("extratags") if isinstance(place.get("extratags"), dict) else {}
+        names = place.get("namedetails") if isinstance(place.get("namedetails"), dict) else {}
+        name = str(names.get("name") or place.get("name") or "").strip()
+        locality = str(addr.get("city") or addr.get("town") or addr.get("village") or addr.get("municipality") or "").strip()
+        road = str(addr.get("road") or addr.get("pedestrian") or "").strip()
+        if str(addr.get("country_code") or "").upper() != code or not name or not locality:
+            continue
+        public_address = ", ".join(x for x in (
+            " ".join(x for x in (str(addr.get("house_number") or ""), road) if x),
+            locality, str(addr.get("state") or ""), str(addr.get("postcode") or ""), country_name
+        ) if x)
+        website = str(tags.get("website") or tags.get("contact:website") or "").strip()
+        domain = extract_actual_domain(website)
+        if (not website or not domain or domain in seen_domains
+                or _is_excluded_directory_result(domain, name, "")):
+            continue
+        base_url = website if website.startswith(("http://", "https://")) else "https://" + website
+        if urllib.parse.urlsplit(base_url).scheme not in {"http", "https"}:
+            continue
+        seen_domains.add(domain)
+        _country, subscriber_type = _country_and_subscriber_type_from_site(base_url)
+        for source in _email_sources_from_site(base_url):
+            address = source["email"]
+            if (address in seen_emails or not is_business_email_for_domain(address, domain)
+                    or not is_valid_email_and_mx(address, check_dns=True)):
+                continue
+            seen_emails.add(address)
+            results.append({
+                "business_name": name[:120], "domain": domain, "email": address,
+                "source_url": base_url, "email_source_url": source["source_url"],
+                "email_source_type": source["source_type"],
+                "public_contact_page_evidence": source["source_type"] == "public_contact_page",
+                "email_mx_verified": True, "email_verification_method": "syntax_and_dns_mx",
+                "mailbox_existence_confirmed": False,
+                "country": code, "country_code": code, "country_name": country_name,
+                "country_verified": True, "country_source": "openstreetmap_nominatim_poi_address",
+                "public_business_address": public_address[:500],
+                "public_business_address_source_url": (
+                    "https://www.openstreetmap.org/" + str(place.get("osm_type", "node"))
+                    + "/" + str(place.get("osm_id", ""))
+                ),
+                "subscriber_type": subscriber_type,
+                "contact_source_evidence": "PUBLIC_WEBSITE_CONTACT" if source["source_type"] == "public_contact_page" else "PUBLIC_WEBSITE",
+                "discovery_source": "openstreetmap_nominatim_search_api",
+                "is_verified_b2b": bool(subscriber_type == "corporate" and source["source_type"] == "public_contact_page"),
+            })
+            break
+    print(f"[NOMINATIM] {code} {city}: {len(results)} official-site contacts with DNS MX verified.")
+    return results[:limit]
+
+
 class LeadScraper:
     @staticmethod
     def discover_verified_leads(query: str = "small businesses needing web development", limit: int = 10,
