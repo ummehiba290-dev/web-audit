@@ -195,7 +195,7 @@ jobs:
           fi
           python ai_os.py
 
-      - name: Send Discord Alert When Cycle Fails
+      - name: Guardian RED ALERT on sales-cycle failure
         if: failure()
         continue-on-error: true
         timeout-minutes: 1
@@ -204,61 +204,14 @@ jobs:
           DEAL_LOCK_WEBHOOK: ${{ secrets.DEAL_LOCK_WEBHOOK }}
           BOSS_DISCORD: ${{ secrets.BOSS_DISCORD }}
           BOSS_DISCORD_WEBHOOK: ${{ secrets.BOSS_DISCORD_WEBHOOK }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           python - <<'PY'
-          import json
-          import os
-          import urllib.request
-          import urllib.error
-
-          webhooks = []
-          for name in ("DISCORD_BOSS_WEBHOOK", "DEAL_LOCK_WEBHOOK", "BOSS_DISCORD", "BOSS_DISCORD_WEBHOOK"):
-              value = os.getenv(name, "").strip()
-              if value and value not in webhooks:
-                  webhooks.append(value)
-          if not webhooks:
-              print("Discord failure alert skipped: no webhook is configured.")
-              raise SystemExit(0)
-          payload = {
-              "content": "🚨 Ummehiba Enterprises: autonomous sales cycle FAILED. No success is being reported. Review the GitHub Actions run: " + os.getenv("RUN_URL", "")
-          }
-          for index, webhook in enumerate(webhooks, start=1):
-              # Only attempt delivery to a webhook whose credentials pass a read-only check.
-              get_request = urllib.request.Request(
-                  webhook,
-                  headers={"User-Agent": "Ummehiba-Discord-Alert/1.0"},
-                  method="GET",
-              )
-              try:
-                  with urllib.request.urlopen(get_request, timeout=8) as response:
-                      if response.status != 200:
-                          print(f"Discord webhook {index} skipped: read-only verification returned HTTP {response.status}.")
-                          continue
-              except urllib.error.HTTPError as exc:
-                  print(f"Discord webhook {index} skipped: read-only verification returned HTTP {exc.code}.")
-                  continue
-              except Exception as exc:
-                  print(f"Discord webhook {index} skipped: verification failed ({type(exc).__name__}).")
-                  continue
-
-              post_request = urllib.request.Request(
-                  webhook,
-                  data=json.dumps(payload).encode("utf-8"),
-                  headers={"Content-Type": "application/json", "User-Agent": "Ummehiba-Discord-Alert/1.0"},
-                  method="POST",
-              )
-              try:
-                  with urllib.request.urlopen(post_request, timeout=8) as response:
-                      if response.status in (200, 204):
-                          print(f"Discord failure alert delivered (HTTP {response.status}).")
-                          raise SystemExit(0)
-                      print(f"Discord failure alert attempt {index} returned HTTP {response.status}.")
-              except urllib.error.HTTPError as exc:
-                  print(f"Discord failure alert attempt {index} rejected (HTTP {exc.code}).")
-              except Exception as exc:
-                  print(f"Discord failure alert attempt {index} failed ({type(exc).__name__}).")
-          print("Discord failure alert could not be delivered through verified configured webhooks.")
+          from guardian import notify_red_alert
+          notify_red_alert(
+              "agency.github_actions",
+              RuntimeError("A sales-engine workflow step failed. Inspect the failed step in this GitHub Actions run."),
+              "Review the failing step and credentials. Keep live outreach disabled until no-send preflight passes and the underlying issue is verified.",
+          )
           PY
 
       - name: Save encrypted CRM state for the next cycle
