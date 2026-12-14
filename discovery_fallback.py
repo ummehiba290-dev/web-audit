@@ -83,10 +83,15 @@ class _Parser(HTMLParser):
 
 def _fetch(provider, url, timeout):
     # Intentionally cookie-less: no Cookie header, browser-like request metadata only.
+    # Provider-specific, truthful application identifiers; no browser impersonation.
+    # Nominatim uses its own fixed identifying User-Agent and is never rotated.
+    user_agents = {
+        "ddg-html": "UmmehibaLeadResearch/1.0 (+https://ummehiba290-dev.github.io/portfolio/; contact: ummehiba290@gmail.com)",
+        "ddg-lite": "UmmehibaLeadResearch/1.1 (+https://ummehiba290-dev.github.io/portfolio/; contact: ummehiba290@gmail.com)",
+        "bing": "UmmehibaLeadResearch/1.2 (+https://ummehiba290-dev.github.io/portfolio/; contact: ummehiba290@gmail.com)",
+    }
     request = urllib.request.Request(url, headers={
-        "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                       "AppleWebKit/537.36 (KHTML, like Gecko) "
-                       "Chrome/131.0.0.0 Safari/537.36"),
+        "User-Agent": user_agents.get(provider, user_agents["ddg-html"]),
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
         "Accept-Encoding": "identity",
