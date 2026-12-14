@@ -32,7 +32,7 @@ class TestUmmehibaAgencySystem(unittest.TestCase):
             "GENERAL_INQUIRY",
         )
         mocked_generate.assert_not_called()
-        self.assertIn("Portfolio:", result["reply_body"])
+        self.assertIn("AuditOS:", result["reply_body"])
         self.assertEqual(result["action"], "ANSWER_INQUIRY")
 
     @patch.dict(os.environ, {"GEMINI_CLIENT_DATA_ALLOWED": "true"})
@@ -57,9 +57,7 @@ class TestUmmehibaAgencySystem(unittest.TestCase):
         mocked_generate.return_value = json.dumps({
             "subject": "A quick website question",
             "body": "Hello Example Business team, for example.com we offer the $199 Core Speed & Technical SEO Fix and the $499 Growth Suite. "
-                    "Portfolio: https://ummehiba290-dev.github.io/web-audit/ "
-                    "Contact ummehiba290@gmail.com. Reply STOP to opt out. "
-                    "This email is a business solicitation/advertisement.",
+                    "Which package is more relevant to your website priorities?",
             "tier": "Custom scope-based quotation",
         })
         result = generate_pitch(
