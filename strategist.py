@@ -79,7 +79,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         "subject, body, and tier in the required JSON schema. Use only the facts supplied below. Never invent research, client results, case studies, "
         "performance problems, guarantees, integrations, prices, or delivery promises. The audit data, if present, "
         "is limited automated public-page data, not a full Core Web Vitals or security audit. "
-        "Ask one simple discovery question. Include the portfolio URL, company email, clear business-solicitation disclosure and reply-STOP opt-out. The postal address will be appended by the application, so do not request or invent one. "
+        "Ask one simple discovery question. The body MUST explicitly mention the exact supplied business name and exact supplied website/domain as plain text. Use ONLY this sender identity: Ummehiba Enterprises and ummehiba290@gmail.com. Use ONLY this portfolio URL: https://ummehiba290-dev.github.io/web-audit/. Never use any other email address, company domain, portfolio URL, or sender identity. Include the company email and exact portfolio URL, plus clear business-solicitation disclosure and reply-STOP opt-out. The postal address will be appended by the application, so do not request or invent one. "
         "Do not include payment links, invoice instructions, fake urgency, or mass-marketing language. "
         "Keep the email under 130 words.\n\n"
         f"Business name: {biz_name}\nWebsite: {domain}\nMeasured findings: {findings}"
