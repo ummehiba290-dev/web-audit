@@ -89,5 +89,18 @@ class TestOutboundContactSafety(unittest.TestCase):
         assert_no_phone_or_whatsapp("TTFB was 120 ms; this email is from Ummehiba Enterprises.")
 
 
+    @patch("strategist.generate_text", return_value=None)
+    def test_verified_audit_metrics_are_appended_and_unmeasured_ttfb_is_omitted(self, mocked):
+        result = generate_pitch(
+            {"business_name": "Example", "domain": "example.com"},
+            {"reachable": True, "ttfb_ms": None, "has_mobile_viewport": True,
+             "has_json_ld": False, "has_hsts": False},
+        )
+        self.assertIn("Mobile viewport: present", result["body"])
+        self.assertIn("Schema.org JSON-LD: missing", result["body"])
+        self.assertIn("HSTS: missing", result["body"])
+        self.assertNotIn("Measured TTFB:", result["body"])
+
+
 if __name__ == "__main__":
     unittest.main()
