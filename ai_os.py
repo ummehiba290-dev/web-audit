@@ -950,6 +950,8 @@ def run_agency_cycle() -> Dict[str, Any]:
         "email_ramp_opt_out_rate": ramp_status["opt_out_rate"],
         "prospects_reviewed_this_cycle": prospects_reviewed_this_cycle,
         "prospects_ready_for_dispatch": metrics["prospects_ready_for_dispatch"],
+        "us_prospects_ready_for_dispatch": sum(1 for item in prospect_pool if isinstance(item, dict) and str(item.get("country_code", "")).upper() == "US" and str(item.get("status", "")).upper() == "READY_FOR_DISPATCH" and item.get("outreach_ready") is True and item.get("guardian_draft_validated") is True),
+        "audit_os_pitches_dispatched": sum(1 for lead in leads if lead.get("pitched_at") and lead.get("audit_os_offer") == "AUDITOS_199_499"),
         "compliance_skips_this_cycle": compliance_skips_this_cycle,
         "compliance_skip_reasons": compliance_skip_reasons,
         "run_url": (
