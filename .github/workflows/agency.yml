@@ -100,7 +100,9 @@ jobs:
           CRYPTO_WALLET_ADDRESS: ${{ vars.CRYPTO_WALLET_ADDRESS }}
           CRYPTO_NETWORK: ${{ vars.CRYPTO_NETWORK }}
           CRYPTO_ASSET: ${{ vars.CRYPTO_ASSET }}
-          ENABLE_AUTONOMOUS_OUTREACH: ${{ secrets.ENABLE_AUTONOMOUS_OUTREACH }}
+          # This is the explicit no-send preflight path; force the live switch off
+          # for this step even when the production secret is enabled.
+          ENABLE_AUTONOMOUS_OUTREACH: 'false'
         run: python preflight.py
 
       - name: Reject Production Selection While Live Switch Is Disabled
