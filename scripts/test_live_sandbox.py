@@ -65,7 +65,9 @@ def required_env(name: str) -> str:
 
 
 def supabase_request(method: str, path: str, payload=None):
-    base = required_env("SUPABASE_URL").rstrip("/")
+    base = required_env("SUPABASE_URL").strip().rstrip("/")
+    while base.lower().endswith("/rest/v1"):
+        base = base[:-8].rstrip("/")
     key = required_env("SUPABASE_SERVICE_ROLE_KEY")
     data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
     headers = {
