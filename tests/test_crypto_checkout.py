@@ -4,7 +4,7 @@ import unittest
 from decimal import Decimal
 from unittest.mock import patch
 
-from api.crypto_checkout import _verify_turnstile
+from api.crypto_checkout import _cors_headers, _verify_turnstile
 
 from crypto_checkout import (
     PAYMENT_CURRENCY,
@@ -124,6 +124,33 @@ class TestCryptoCheckout(unittest.TestCase):
             "ENABLE_LIVE_CHECKOUT": "true",
         }, clear=False):
             self.assertFalse(_verify_turnstile(""))
+
+    def test_cors_headers_allow_configured_github_pages_origin(self):
+        class FakeHandler:
+            headers = {"Origin": "https://ummehiba290-dev.github.io"}
+            def __init__(self):
+                self.sent = {}
+            def send_header(self, key, value):
+                self.sent[key] = value
+        handler = FakeHandler()
+        with patch.dict("os.environ", {"CHECKOUT_ALLOWED_ORIGIN": "https://ummehiba290-dev.github.io"}, clear=False):
+            _cors_headers(handler)
+        self.assertEqual(handler.sent["Access-Control-Allow-Origin"], "https://ummehiba290-dev.github.io")
+        self.assertEqual(handler.sent["Access-Control-Allow-Methods"], "POST, OPTIONS")
+        self.assertIn("X-Turnstile-Token", handler.sent["Access-Control-Allow-Headers"])
+        self.assertIn("Authorization", handler.sent["Access-Control-Allow-Headers"])
+
+    def test_cors_headers_use_wildcard_for_nonmatching_origin(self):
+        class FakeHandler:
+            headers = {"Origin": "https://untrusted.example"}
+            def __init__(self):
+                self.sent = {}
+            def send_header(self, key, value):
+                self.sent[key] = value
+        handler = FakeHandler()
+        with patch.dict("os.environ", {"CHECKOUT_ALLOWED_ORIGIN": "https://ummehiba290-dev.github.io"}, clear=False):
+            _cors_headers(handler)
+        self.assertEqual(handler.sent["Access-Control-Allow-Origin"], "*")
 
     def test_configured_turnstile_secret_requires_a_token(self):
         with patch.dict("os.environ", {
