@@ -345,6 +345,8 @@ def remove_prospect_from_pool(prospect_pool: list, email_addr: str, domain: str)
 
 def dispatch_due_followups(commander: EmailCommander, crm_data: dict, now=None) -> Dict[str, int]:
     """Send due Day 3/7 messages only after inbound and compliance checks."""
+    if commander.audit_mode:
+        return {"sent": 0, "cancelled": 0}
     now = now or datetime.now(timezone.utc)
     sent = cancelled = 0
     suppressed = {str(x).strip().lower() for x in crm_data.get("suppression_list", [])}
