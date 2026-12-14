@@ -16,6 +16,7 @@ from reputation_ramp import evaluate_email_ramp, rolling_attempts_in_last_24h, r
 from agent_recovery_controller import AgentRecoveryController, retry_transient, sanitize_pending_queue
 from pipeline_watchdog import discover_with_fallback, recover_until_compliant, summarize_repairs
 from guardian import notify_red_alert, ensure_compliant_pitch
+from followup_manager import cancel_pending_followups, schedule_followups, due_followups
 
 
 class IntentResult(str):
@@ -255,7 +256,9 @@ def process_inbound_replies(commander: EmailCommander, crm_data: dict) -> Dict[s
         intent_text = "\n".join(part for part in (subject, body) if isinstance(part, str) and part.strip())
         result = process_inbound_reply(lead, intent_text)
         lead["status"] = result["new_status"]
+        cancel_pending_followups(lead, "PROSPECT_OPTED_OUT" if result["new_status"] == "OPTED_OUT" else "PROSPECT_REPLIED")
         if result["new_status"] == "OPTED_OUT":
+            lead["opted_out_at"] = datetime.now(timezone.utc).isoformat()
             suppressed = crm_data.setdefault("suppression_list", [])
             opted_out_email = lead.get("email", "").strip().lower()
             if opted_out_email and opted_out_email not in {str(x).lower() for x in suppressed}:
@@ -340,6 +343,58 @@ def remove_prospect_from_pool(prospect_pool: list, email_addr: str, domain: str)
     ]
 
 
+def dispatch_due_followups(commander: EmailCommander, crm_data: dict, now=None) -> Dict[str, int]:
+    """Send due Day 3/7 messages only after inbound and compliance checks."""
+    now = now or datetime.now(timezone.utc)
+    sent = cancelled = 0
+    suppressed = {str(x).strip().lower() for x in crm_data.get("suppression_list", [])}
+    postal_address = os.getenv("BUSINESS_POSTAL_ADDRESS", "").strip()
+    for lead in crm_data.get("leads", []):
+        if not isinstance(lead, dict):
+            continue
+        email_addr = str(lead.get("email", "")).strip().lower()
+        if not email_addr or email_addr in suppressed or lead.get("status") != "PITCHED":
+            cancelled += cancel_pending_followups(lead, "SUPPRESSION_OR_NON_ACTIVE_STATUS")
+            continue
+        eligible, _reason = check_outreach_compliance(lead)
+        if not eligible:
+            cancelled += cancel_pending_followups(lead, "COMPLIANCE_RECHECK_FAILED")
+            continue
+        for item in due_followups(lead, now):
+            step = item.get("step")
+            if step == "CORE_WEB_VITALS":
+                subject = "Technical follow-up: " + str(lead.get("domain", "your website"))
+                message = ("Hello " + str(lead.get("business_name", "team")) + ",\n\n"
+                    "Following up on the limited public-page checks shared earlier. Core Web Vitals require field data or a dedicated lab run; no LCP, INP, or CLS result is being claimed. If this is a priority, reply with the page you would like reviewed.\n\n")
+            elif step == "FINAL_BREAKUP":
+                subject = "Closing the loop: " + str(lead.get("domain", "your website"))
+                message = ("Hello " + str(lead.get("business_name", "team")) + ",\n\n"
+                    "This is my final follow-up. I will close our outreach record after this note; no action is needed if this is not a current priority.\n\n")
+            else:
+                item.update({"status": "CANCELLED", "cancel_reason": "Unknown cadence step"})
+                cancelled += 1
+                continue
+            message += ("Ummehiba Enterprises | Software & Automation\n"
+                "ummehiba290@gmail.com\n"
+                "This email is a business solicitation/advertisement.\n"
+                "Business postal address: " + postal_address + "\n"
+                "If this is not relevant, reply STOP and we will not contact you again.")
+            if lead.get("status") != "PITCHED" or email_addr in {str(x).strip().lower() for x in crm_data.get("suppression_list", [])}:
+                item.update({"status": "CANCELLED", "cancel_reason": "Suppressed before dispatch"})
+                cancelled += 1
+                continue
+            if not commander.send_email(email_addr, subject, message):
+                item["last_error"] = "SMTP dispatch failed"
+                continue
+            item.update({"status": "SENT", "sent_at": now.isoformat()})
+            sent += 1
+            if step == "FINAL_BREAKUP":
+                lead["status"] = "ARCHIVED"
+                lead["archived_at"] = now.isoformat()
+                cancelled += cancel_pending_followups(lead, "FINAL_NOTICE_SENT")
+    return {"sent": sent, "cancelled": cancelled}
+
+
 def run_agency_cycle() -> Dict[str, Any]:
     cycle_started_at = datetime.now(timezone.utc).isoformat()
     supervisor_events = []
@@ -361,6 +416,7 @@ def run_agency_cycle() -> Dict[str, Any]:
     else:
         recovery.observe("Closer", "HEALTHY", "Gmail SMTP/IMAP authentication verified")
     inbound_stats = process_inbound_replies(commander, crm_state)
+    followup_stats = dispatch_due_followups(commander, crm_state)
     print(f"[*] Inbound replies: {inbound_stats['replies_processed']} | Duplicates skipped: {inbound_stats['duplicates_skipped']}")
 
     # SerpApi has a bounded monthly allowance. Reserve a margin for the no-send
@@ -749,6 +805,8 @@ def run_agency_cycle() -> Dict[str, Any]:
             lead["status"] = "PITCHED"
             lead["audit_score"] = audit_res.get("performance_score", 0)
             lead["pitched_at"] = sent_at
+            lead["audit_snapshot"] = {key: audit_res.get(key) for key in ("ttfb_ms", "has_mobile_viewport", "has_json_ld", "has_hsts") if audit_res.get(key) is not None}
+            schedule_followups(lead, sent_at)
             crm_state.setdefault("leads", []).append(lead)
             existing_emails.add(email_addr)
             prospect_pool = remove_prospect_from_pool(prospect_pool, email_addr, domain)
@@ -809,6 +867,8 @@ def run_agency_cycle() -> Dict[str, Any]:
     metrics["total_reply_emails_sent"] = int(metrics.get("total_reply_emails_sent", 0) or 0) + inbound_stats["auto_replies_sent"]
     metrics["total_mails_sent"] = sum(1 for item in outreach_attempts if isinstance(item, dict) and item.get("status") == "SENT") + metrics["total_reply_emails_sent"]
     metrics["inbound_replies_this_cycle"] = inbound_stats["replies_processed"]
+    metrics["followups_sent_this_cycle"] = followup_stats["sent"]
+    metrics["followups_cancelled_this_cycle"] = followup_stats["cancelled"]
     metrics["bounces_this_cycle"] = inbound_stats["bounces_processed"]
     metrics["ghost_bounces_reset_this_cycle"] = ghost_bounces_reset
 
