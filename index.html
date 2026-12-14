@@ -75,6 +75,7 @@
           Run Free Audit →
         </button>
       </form>
+      <p id="auditFallbackMessage" class="hidden max-w-2xl mx-auto mt-4 text-sm text-amber-300" role="status" aria-live="polite"></p>
     </div>
 
     <div id="loadingBox" class="hidden max-w-xl mx-auto glass rounded-2xl p-8 text-center my-8">
@@ -261,8 +262,22 @@
       endpoint.searchParams.set('strategy', 'mobile');
       endpoint.searchParams.append('category', 'performance');
       endpoint.searchParams.append('category', 'seo');
-      const response = await fetch(endpoint.toString(), { signal: AbortSignal.timeout(25000) });
-      if (!response.ok) throw new Error('PageSpeed Insights returned HTTP ' + response.status);
+      let response;
+      let lastError;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          response = await fetch(endpoint.toString(), { signal: AbortSignal.timeout(25000) });
+          if (response.ok) break;
+          const error = new Error('PageSpeed Insights returned HTTP ' + response.status);
+          if (response.status !== 429 && response.status < 500) throw error;
+          lastError = error;
+        } catch (error) {
+          lastError = error;
+          if (!/429|HTTP 5\d\d|Failed to fetch|NetworkError/i.test(String(error.message || error))) throw error;
+        }
+        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1000 * (2 ** attempt)));
+      }
+      if (!response || !response.ok) throw lastError || new Error('PageSpeed Insights is temporarily unavailable.');
       const payload = await response.json();
       const categories = payload.lighthouseResult?.categories || {};
       if (typeof categories.performance?.score !== 'number' || typeof categories.seo?.score !== 'number') throw new Error('Measurement response did not contain performance and SEO scores.');
@@ -271,7 +286,15 @@
 
     async function runWebsiteAudit(rawUrl) {
       const url = cleanDomainName(rawUrl);
-      if (!url) { loadingStatus.textContent = 'Enter a valid public website URL.'; loadingBox.classList.remove('hidden'); return; }
+      const fallbackMessage = document.getElementById('auditFallbackMessage');
+      if (!url) {
+        fallbackMessage.textContent = 'Enter a valid public website URL, or choose a package below to continue.';
+        fallbackMessage.classList.remove('hidden');
+        loadingBox.classList.add('hidden');
+        return;
+      }
+      fallbackMessage.classList.add('hidden');
+      fallbackMessage.textContent = '';
       domainInput.value = url;
       resultsDashboard.classList.add('hidden');
       loadingBox.classList.remove('hidden');
@@ -289,9 +312,10 @@
         resultsDashboard.scrollIntoView({ behavior: 'smooth' });
       } catch (error) {
         const rateLimited = /429|rate.?limit|quota|RESOURCE_EXHAUSTED/i.test(String(error && error.message || error));
-        loadingStatus.textContent = rateLimited
-          ? 'Google PageSpeed is temporarily rate-limited. No score was estimated. You can retry in a few minutes or continue directly to a package below.'
-          : 'Live measurement is temporarily unavailable. No estimated score was substituted. You can retry or continue to package checkout below.';
+        fallbackMessage.textContent = rateLimited
+          ? 'Google PageSpeed is temporarily rate-limited after automatic retries. No score was estimated. Please retry in a few minutes or select a package below to continue.'
+          : 'Live measurement is temporarily unavailable. No estimated score was substituted. Please retry or select a package below to continue.';
+        fallbackMessage.classList.remove('hidden');
         resultsDashboard.classList.add('hidden');
       } finally {
         loadingBox.classList.add('hidden');
