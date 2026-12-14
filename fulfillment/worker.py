@@ -18,7 +18,7 @@ def read_public(url, limit=2_000_000, timeout=25):
             return response.read(limit + 1)
     data = retry_operation(_fetch, component="fulfillment.http_read")
     if len(data)>limit: raise ValueError("Resource exceeds configured size limit")
-        return data
+    return data
 
 class Page(HTMLParser):
     def __init__(self):
