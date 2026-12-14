@@ -549,7 +549,7 @@ class TestUmmehibaEnterpriseEngine(unittest.TestCase):
         "connected": True, "paid_199": 2, "paid_499": 1,
         "verified_webhooks": 3, "zip_deliveries": 2,
     })
-    def test_cycle_telemetry_reports_auditos_metrics_from_verified_sources(self, mocked_post, mocked_supabase):
+    def test_cycle_telemetry_reports_auditos_metrics_from_verified_sources(self, mocked_supabase, mocked_post):
         send_cycle_telemetry(
             {"agency_status": "PRODUCTION", "total_leads_analyzed": 12},
             {"hunted_total": 12, "us_prospects_ready_for_dispatch": 2,
