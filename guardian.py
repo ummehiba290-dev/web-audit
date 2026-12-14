@@ -126,6 +126,9 @@ def ensure_compliant_pitch(draft: dict, lead: dict, audit: dict = None, postal_a
         and portfolio in body
         and "reply stop" in body.lower()
         and "business solicitation/advertisement" in body.lower()
+        and bool(postal_address.strip())
+        and postal_address.strip().casefold() in body.casefold()
+        and "london" in postal_address.casefold()
         and all(item.lower() == canonical_email for item in emails)
         and not re.search(r"(?i)whats\s*app|wa\.me|api\.whatsapp", body)
         and not re.search(r"(?<!\d)\+?\d[\d\s().-]{7,}\d(?!\d)", body)
