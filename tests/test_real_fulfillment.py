@@ -1,8 +1,8 @@
 import io, tempfile, unittest, zipfile
 from urllib.error import HTTPError
 from pathlib import Path
-from unittest.mock import patch
-from fulfillment.worker import Page, minify_css, build_optimization_zip, _supabase_rpc
+from unittest.mock import patch, MagicMock
+from fulfillment.worker import Page, minify_css, build_optimization_zip, _supabase_rpc, _normalise_supabase_base, execute_fulfillment_queue
 from crypto_checkout import validate_finished_payment
 
 class RealFulfillmentTests(unittest.TestCase):
@@ -29,6 +29,20 @@ class RealFulfillmentTests(unittest.TestCase):
         urlopen.side_effect = error
         with self.assertRaisesRegex(RuntimeError, 'PGRST202'):
             _supabase_rpc('https://project.supabase.co', 'service-key', 'claim_next_client_order')
+
+    def test_supabase_url_normalizes_optional_rest_suffix(self):
+        self.assertEqual(_normalise_supabase_base('https://project.supabase.co/rest/v1/'), 'https://project.supabase.co')
+        self.assertEqual(_normalise_supabase_base('https://project.supabase.co'), 'https://project.supabase.co')
+        self.assertTrue(callable(execute_fulfillment_queue))
+
+    @patch('urllib.request.urlopen')
+    def test_rpc_does_not_duplicate_rest_v1_path(self, urlopen):
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = b'[]'
+        urlopen.return_value = response
+        _supabase_rpc('https://project.supabase.co/rest/v1', 'service-key', 'claim_next_client_order')
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, 'https://project.supabase.co/rest/v1/rpc/claim_next_client_order')
 
     def test_css_minification(self):
         self.assertEqual(minify_css("/*x*/ .a { color: red; }"),".a{color:red;}")
