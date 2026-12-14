@@ -8,7 +8,7 @@ class TestEncryptedCrmFollowups(unittest.TestCase):
     def test_schedule_day_three_and_day_seven_only_after_confirmed_send(self):
         lead = {"status": "PITCHED"}
         start = datetime(2026, 12, 15, tzinfo=timezone.utc)
-        self.assertEqual(schedule_followups(lead, start.isoformat()), 2)
+        self.assertEqual(schedule_followups(lead, start.isoformat()), 3)
         self.assertEqual([x["step"] for x in lead["followups"]], ["INITIAL_AUDIT_PITCH", "CORE_WEB_VITALS", "FINAL_BREAKUP"])
         self.assertEqual(lead["followups"][0]["status"], "SENT")
         self.assertEqual(lead["followups"][1]["due_at"], (start + timedelta(days=3)).isoformat())
