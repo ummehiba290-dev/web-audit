@@ -55,7 +55,7 @@ class TestUmmehibaAgencySystem(unittest.TestCase):
         mocked_generate.return_value = json.dumps({
             "subject": "A quick website question",
             "body": "Hello Example Business team, we reviewed example.com and identified a question about your website roadmap. "
-                    "Portfolio: https://ummehiba290-dev.github.io/portfolio/ "
+                    "Portfolio: https://ummehiba290-dev.github.io/web-audit/ "
                     "Contact ummehiba290@gmail.com. Reply STOP to opt out. "
                     "This email is a business solicitation/advertisement.",
             "tier": "Custom scope-based quotation",
