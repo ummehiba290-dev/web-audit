@@ -5,7 +5,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional
 
 from crypto_guard import CryptoGuard
-from scraper import discover_verified_leads, extract_actual_domain, get_serpapi_account_info
+from scraper import discover_verified_leads, discover_osm_b2b_leads, extract_actual_domain, get_serpapi_account_info
 from researcher import audit_website
 from strategist import generate_pitch, generate_deal_closer_reply
 from commander import EmailCommander
@@ -560,6 +560,14 @@ def run_agency_cycle() -> Dict[str, Any]:
                     label="Hunter same-run recovery",
                 )
                 leads_discovered.extend(recovered)
+            # Exactly one policy-limited Nominatim request per cycle; no parallel POI harvesting.
+            osm_candidates = discover_with_fallback(
+                lambda: discover_osm_b2b_leads(limit=10),
+                lambda: [],
+                supervisor_events,
+                "Nominatim",
+            )
+            leads_discovered.extend(osm_candidates)
             recovery.observe(
                 "Hunter",
                 "HEALTHY" if leads_discovered else "DEGRADED",
