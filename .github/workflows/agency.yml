@@ -143,6 +143,8 @@ jobs:
       - name: Execute Autonomous Sales Cycle
         if: github.event_name != 'workflow_dispatch' || (github.event.inputs.mode != 'preflight' && github.event.inputs.mode != 'delivery-test' && github.event.inputs.mode != 'hunter-test')
         env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
           SERPAPI_MONTHLY_SEARCH_CAP: ${{ vars.SERPAPI_MONTHLY_SEARCH_CAP }}
