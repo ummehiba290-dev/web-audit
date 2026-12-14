@@ -171,6 +171,21 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         {"subject": subject, "body": body, "tier": tier, "ai_generated": ai_generated},
         lead, audit, postal_address,
     )
+    # Append only values explicitly returned by the live researcher. Missing
+    # fields are omitted; False is retained as a verified absence.
+    if audit.get("reachable") is True:
+        verified = []
+        if isinstance(audit.get("ttfb_ms"), (int, float)) and not isinstance(audit.get("ttfb_ms"), bool):
+            verified.append(f"Measured TTFB: {audit['ttfb_ms']} ms")
+        if isinstance(audit.get("has_mobile_viewport"), bool):
+            verified.append("Mobile viewport: " + ("present" if audit["has_mobile_viewport"] else "missing"))
+        if isinstance(audit.get("has_json_ld"), bool):
+            verified.append("Schema.org JSON-LD: " + ("present" if audit["has_json_ld"] else "missing"))
+        if isinstance(audit.get("has_hsts"), bool):
+            verified.append("HSTS: " + ("enabled" if audit["has_hsts"] else "missing"))
+        if verified:
+            block = "Verified automated public-page findings (measured):\\n" + "\\n".join("- " + item for item in verified)
+            guarded["body"] = guarded["body"].rstrip() + "\\n\\n" + block
     assert_no_phone_or_whatsapp(guarded["body"])
     return guarded
 
