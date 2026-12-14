@@ -29,12 +29,46 @@ EXCLUDED_DIRECTORY_DOMAINS = {
     "clutch.co", "clutch.io", "clearlyrated.com",
     "yellowpages.com", "yellowpages.ca", "yellowpages.co.uk", "yellowpages.com.au",
     "tradeindia.com", "f6s.com", "educba.com",
+    "businessinsider.com", "entrepreneur.com", "forbes.com", "fortune.com",
+    "bloomberg.com", "reuters.com", "cnbc.com", "bbc.com", "cnn.com",
+    "nytimes.com", "theguardian.com", "wsj.com", "usatoday.com",
+    "inc.com", "fastcompany.com", "wired.com", "techcrunch.com",
+    "mashable.com", "medium.com", "substack.com", "newsweek.com",
+    "theverge.com", "huffpost.com", "business.com",
 }
 EXCLUDED_RESULT_TERMS = (
     "directory", "directories", "marketplace", "listing", "listings",
     "business portal", "company database", "job board", "jobs portal",
     "review site", "yellow pages", "clutch.co", "clearlyrated", "yelp",
+    "news", "magazine", "press release", "editorial", "journalism",
+    "media company", "publisher", "newsroom", "breaking news",
 )
+
+LOCAL_SMB_TERMS = (
+    "dentist", "dental", "orthodont", "medical clinic", "clinic", "doctor",
+    "physiotherapy", "accountant", "accounting", "bookkeeping", "tax adviser",
+    "contractor", "roofing", "roofer", "plumber", "electrician", "hvac",
+    "landscap", "construction", "logistics", "freight", "courier",
+    "local agency", "digital agency", "marketing agency", "web agency",
+    "it services", "managed services", "consultancy", "small business",
+)
+NON_SMB_TERMS = (
+    "news", "magazine", "newspaper", "media group", "publisher", "broadcast",
+    "press", "editorial", "journal", "aggregator", "directory", "marketplace",
+    "review platform", "listing platform",
+)
+
+
+def is_local_smb_result(domain: str, title: str = "", snippet: str = "") -> bool:
+    """Allow only local service SMB intent; block publishers and aggregators."""
+    host = str(domain or "").lower().removeprefix("www.").rstrip(".")
+    if not host or _is_excluded_directory_result(host, title, snippet):
+        return False
+    combined = f"{host} {title} {snippet}".casefold()
+    if any(term in combined for term in NON_SMB_TERMS):
+        return False
+    return any(term in combined for term in LOCAL_SMB_TERMS)
+
 
 
 def _is_excluded_directory_result(domain: str, title: str = "", snippet: str = "") -> bool:
@@ -273,7 +307,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
             title = str(item.get("title", "") or "")
             snippet = str(item.get("snippet", "") or "")
             if (not domain or domain in seen_domains
-                    or _is_excluded_directory_result(domain, title, snippet)
+                    or not is_local_smb_result(domain, title, snippet)
                     or any(domain == x or domain.endswith("." + x) for x in
                            ("google.com", "bing.com", "facebook.com", "instagram.com", "linkedin.com", "wikipedia.org"))):
                 continue
