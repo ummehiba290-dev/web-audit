@@ -718,6 +718,10 @@ def run_agency_cycle() -> Dict[str, Any]:
         lead["guardian_draft_validated"] = True
         lead["outreach_ready"] = True
         lead["outreach_readiness_reason"] = "Compliance, website, and personalized-draft checks passed"
+        # Only production candidates that pass every gate enter the live dispatch queue.
+        if not commander.audit_mode:
+            lead["status"] = "READY_FOR_DISPATCH"
+            lead["ready_for_dispatch_at"] = datetime.now(timezone.utc).isoformat()
         attempt = None
         if not commander.audit_mode:
             attempt = {
@@ -753,6 +757,8 @@ def run_agency_cycle() -> Dict[str, Any]:
         elif not success and not commander.audit_mode:
             attempt["status"] = "FAILED"
             attempt["failed_at"] = datetime.now(timezone.utc).isoformat()
+            lead["status"] = "SEND_FAILED"
+            lead["outreach_ready"] = False
         elif success:
             print(f"[AUDIT ONLY] Would contact {email_addr}; no CRM send record created.")
 
@@ -778,6 +784,13 @@ def run_agency_cycle() -> Dict[str, Any]:
     metrics["active_pipeline_value"] = sum(float(lead.get("quoted_amount", 0) or 0) for lead in leads if lead.get("status") in ("DEAL_ACCEPTED_AWAITING_PAYMENT", "CLOSED_WON"))
     metrics["leads_discovered_this_cycle"] = len(newly_discovered_domains)
     metrics["pending_prospects_for_review"] = len(prospect_pool)
+    metrics["prospects_ready_for_dispatch"] = sum(
+        1 for item in prospect_pool
+        if isinstance(item, dict)
+        and str(item.get("status", "")).upper() == "READY_FOR_DISPATCH"
+        and item.get("outreach_ready") is True
+        and item.get("guardian_draft_validated") is True
+    )
     metrics["platform_opportunities_discovered_this_cycle"] = len(new_platform_opportunities)
     metrics["platform_opportunities_total"] = len(crm_state.get("platform_opportunities", []))
     metrics["serpapi_searches_this_month"] = reported_serpapi_usage
@@ -824,6 +837,7 @@ def run_agency_cycle() -> Dict[str, Any]:
         "email_ramp_bounce_rate": ramp_status["bounce_rate"],
         "email_ramp_opt_out_rate": ramp_status["opt_out_rate"],
         "prospects_reviewed_this_cycle": prospects_reviewed_this_cycle,
+        "prospects_ready_for_dispatch": metrics["prospects_ready_for_dispatch"],
         "compliance_skips_this_cycle": compliance_skips_this_cycle,
         "compliance_skip_reasons": compliance_skip_reasons,
         "run_url": (
