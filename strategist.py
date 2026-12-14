@@ -41,31 +41,31 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         structured_data = "detected" if audit.get("has_json_ld") else "not detected"
         hsts = "enabled" if audit.get("has_hsts") else "not detected"
         findings = (
-            f"Limited public-page checks for {domain}:\\n"
-            f"• Observed TTFB: {ttfb_label}\\n"
-            f"• Mobile viewport: {mobile}\\n"
-            f"• Structured data: {structured_data}\\n"
-            f"• HSTS: {hsts}\\n"
-            "These are indicative automated checks, not a complete Core Web Vitals or security audit.\\n\\n"
+            f"Limited public-page checks for {domain}:\n"
+            f"• Observed TTFB: {ttfb_label}\n"
+            f"• Mobile viewport: {mobile}\n"
+            f"• Structured data: {structured_data}\n"
+            f"• HSTS: {hsts}\n"
+            "These are indicative automated checks, not a complete Core Web Vitals or security audit.\n\n"
         )
     else:
         findings = (
             f"We identified {domain} as a business website. "
-            "A reliable technical audit has not been completed, so no specific fault is being assumed.\\n\\n"
+            "A reliable technical audit has not been completed, so no specific fault is being assumed.\n\n"
         )
 
     subject = f"AuditOS website improvement options for {domain}"
     body = (
-        f"Hello {biz_name} team,\\n\\n"
+        f"Hello {biz_name} team,\n\n"
         f"Ummehiba AuditOS offers two fixed website packages for {domain}: "
         "$199 Core Speed & Technical SEO Fix, and $499 Growth Suite. "
-        "The Core package focuses on speed and technical SEO fixes; Growth Suite provides a broader growth-focused audit and implementation bundle.\\n\\n"
+        "The Core package focuses on speed and technical SEO fixes; Growth Suite provides a broader growth-focused audit and implementation bundle.\n\n"
         f"{findings}"
-        "Would you like details on the $199 Core package or the $499 Growth Suite?\\n\\n"
-        f"AuditOS: {auditos_url}\\n\\n"
-        "This email is a business solicitation/advertisement.\\n"
-        f"Business postal address: {postal_address}\\n"
-        f"{canonical_email}\\n"
+        "Would you like details on the $199 Core package or the $499 Growth Suite?\n\n"
+        f"AuditOS: {auditos_url}\n\n"
+        "This email is a business solicitation/advertisement.\n"
+        f"Business postal address: {postal_address}\n"
+        f"{canonical_email}\n"
         "If this is not relevant, reply STOP and we will not contact you again."
     )
 
@@ -81,7 +81,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         "The body must explicitly reference the exact business name and domain, and must mention both exact package names and prices. "
         "Do not include URLs, email addresses, postal addresses, payment links, invoices or payment instructions. "
         "Ask one simple question. Keep the body under 110 words. "
-        f"Business name: {biz_name}\\nWebsite: {domain}\\nMeasured findings: {findings}"
+        f"Business name: {biz_name}\nWebsite: {domain}\nMeasured findings: {findings}"
     )
     try:
         generated = generate_text(prompt, system_prompt=STRICT_JSON_SYSTEM_PROMPT)
@@ -93,7 +93,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         try:
             cleaned = generated.strip()
             if cleaned.startswith("```"):
-                cleaned = cleaned.split("\\n", 1)[-1].rsplit("```", 1)[0].strip()
+                cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
             if not cleaned.startswith("{"):
                 left, right = cleaned.find("{"), cleaned.rfind("}")
                 if left >= 0 and right > left:
@@ -113,16 +113,16 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
             for exact_offer in ("$199 Core Speed & Technical SEO Fix", "$499 Growth Suite"):
                 if exact_offer.casefold() not in ai_body.casefold():
                     raise ValueError("draft omits a required AuditOS package")
-            if re.search(r"(?i)https?://|www\\.|[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", ai_body):
+            if re.search(r"(?i)https?://|www\.|[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", ai_body):
                 raise ValueError("model must not supply links or sender identities")
             if re.search(r"(?i)bespoke|custom development|client portal|automation studio|custom software", ai_body):
                 raise ValueError("draft pitches services outside AuditOS packages")
             body = (
-                ai_body.rstrip() + "\\n\\n"
-                f"AuditOS: {auditos_url}\\n"
-                "This email is a business solicitation/advertisement.\\n"
-                f"Business postal address: {postal_address}\\n"
-                f"{canonical_email}\\n"
+                ai_body.rstrip() + "\n\n"
+                f"AuditOS: {auditos_url}\n"
+                "This email is a business solicitation/advertisement.\n"
+                f"Business postal address: {postal_address}\n"
+                f"{canonical_email}\n"
                 "If this is not relevant, reply STOP and we will not contact you again."
             )
             subject, ai_generated = ai_subject[:120], True
@@ -144,7 +144,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         if isinstance(audit.get("has_hsts"), bool):
             verified.append("HSTS: " + ("enabled" if audit["has_hsts"] else "missing"))
         if verified:
-            guarded["body"] = guarded["body"].rstrip() + "\\n\\nVerified automated public-page findings:\\n" + "\\n".join("- " + item for item in verified)
+            guarded["body"] = guarded["body"].rstrip() + "\n\nVerified automated public-page findings:\n" + "\n".join("- " + item for item in verified)
     assert_no_phone_or_whatsapp(guarded["body"])
     return guarded
 
