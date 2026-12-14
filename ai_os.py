@@ -377,16 +377,17 @@ def dispatch_due_followups(commander: EmailCommander, crm_data: dict, now=None) 
             if step == "CORE_WEB_VITALS":
                 subject = "Technical follow-up: " + str(lead.get("domain", "your website"))
                 message = ("Hello " + str(lead.get("business_name", "team")) + ",\n\n"
-                    "Following up on the limited public-page checks shared earlier. Core Web Vitals require field data or a dedicated lab run; no LCP, INP, or CLS result is being claimed. If this is a priority, reply with the page you would like reviewed.\n\n")
+                    "Following up on the limited public-page checks shared earlier. Core Web Vitals require field data or a dedicated lab run; no LCP, INP, or CLS result is being claimed. AuditOS offers the $199 Core Speed & Technical SEO Fix and the $499 Growth Suite. Which would be more relevant?\n\n")
             elif step == "FINAL_BREAKUP":
                 subject = "Closing the loop: " + str(lead.get("domain", "your website"))
                 message = ("Hello " + str(lead.get("business_name", "team")) + ",\n\n"
-                    "This is my final follow-up. I will close our outreach record after this note; no action is needed if this is not a current priority.\n\n")
+                    "This is my final follow-up. AuditOS offers the $199 Core Speed & Technical SEO Fix and the $499 Growth Suite. I will close our outreach record after this note; no action is needed if this is not a current priority.\n\n")
             else:
                 item.update({"status": "CANCELLED", "cancel_reason": "Unknown cadence step"})
                 cancelled += 1
                 continue
-            message += ("Ummehiba Enterprises | Software & Automation\n"
+            message += ("Ummehiba AuditOS | Website Audit & Fulfillment\n"
+                "https://ummehiba290-dev.github.io/web-audit/\n"
                 "ummehiba290@gmail.com\n"
                 "This email is a business solicitation/advertisement.\n"
                 "Business postal address: " + postal_address + "\n"
