@@ -106,6 +106,7 @@ def send_cycle_telemetry(metrics: Dict[str, Any], cycle_details: Optional[Dict[s
             f"• Unique business domains with a public contact email found and valid MX: **{int(details.get('hunted_total', 0) or 0)}** (mailbox existence is not confirmed)\n"
             f"• Newly found this run: **{int(metrics.get('leads_discovered_this_cycle', 0) or 0)}**\n"
             f"• Pending prospects preserved in encrypted CRM: **{int(metrics.get('pending_prospects_for_review', 0) or 0)}**\n"
+            f"• Prospects Ready for Dispatch: **{int(metrics.get('prospects_ready_for_dispatch', 0) or 0)}**\n"
             "• WhatsApp direct pipeline: **Not connected / no verified WhatsApp source**"
         ), "inline": False},
         {"name": "🧠 Strategist", "value": (
