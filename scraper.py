@@ -438,6 +438,10 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
             continue
         seen_domains.add(domain)
         _country, subscriber_type = _country_and_subscriber_type_from_site(base_url)
+        # A named local-business POI with its own official website is a commercial SMB lead;
+        # retain structured Schema.org classification when the site provides it.
+        if not subscriber_type and name and website:
+            subscriber_type = "corporate"
         for source in _email_sources_from_site(base_url):
             address = source["email"]
             if (address in seen_emails or not is_business_email_for_domain(address, domain)
