@@ -56,8 +56,8 @@ jobs:
         run: |
           python - <<'PY'
           import json
-          from fulfillment.worker import execute_fulfillment_queue
-          results = execute_fulfillment_queue()
+          from fulfillment.worker import execute_fulfillment_queue_guarded
+          results = execute_fulfillment_queue_guarded()
           print(json.dumps(results, indent=2))
           if any(item.get("status") == "FAILED_RETRY" for item in results):
               raise SystemExit("One or more deliveries failed; they remain unmarked as delivered.")
@@ -123,3 +123,22 @@ jobs:
           path: artifacts/live-sandbox/*.zip
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Guardian RED ALERT on any fulfillment workflow failure
+        if: failure()
+        continue-on-error: true
+        env:
+          DISCORD_BOSS_WEBHOOK: ${{ secrets.DISCORD_BOSS_WEBHOOK }}
+          DEAL_LOCK_WEBHOOK: ${{ secrets.DEAL_LOCK_WEBHOOK }}
+          BOSS_DISCORD: ${{ secrets.BOSS_DISCORD }}
+          BOSS_DISCORD_WEBHOOK: ${{ secrets.BOSS_DISCORD_WEBHOOK }}
+        run: |
+          python - <<'PY'
+          from guardian import notify_red_alert
+          import os
+          notify_red_alert(
+              "fulfillment.github_actions",
+              RuntimeError("A fulfillment workflow step failed. Inspect the failed step in this GitHub Actions run."),
+              "Review the failed step and service credentials. Keep fulfillment paused until the paid-order queue and delivery state are verified.",
+          )
+          PY
