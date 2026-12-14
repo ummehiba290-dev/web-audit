@@ -23,6 +23,29 @@ EMAIL_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.I)
 MAX_SEARCH_QUERIES = 3
 MAX_DOMAIN_CANDIDATES = 12
 
+# Permanently exclude directory/review aggregators from lead qualification.
+EXCLUDED_DIRECTORY_DOMAINS = {
+    "yelp.com", "yelp.ca", "yelp.co.uk", "yelp.com.au",
+    "clutch.co", "clutch.io", "clearlyrated.com",
+    "yellowpages.com", "yellowpages.ca", "yellowpages.co.uk", "yellowpages.com.au",
+    "tradeindia.com", "f6s.com", "educba.com",
+}
+EXCLUDED_RESULT_TERMS = (
+    "directory", "directories", "marketplace", "listing", "listings",
+    "business portal", "company database", "job board", "jobs portal",
+    "review site", "yellow pages", "clutch.co", "clearlyrated", "yelp",
+)
+
+
+def _is_excluded_directory_result(domain: str, title: str = "", snippet: str = "") -> bool:
+    host = str(domain or "").lower().removeprefix("www.").rstrip(".")
+    if any(host == item or host.endswith("." + item) for item in EXCLUDED_DIRECTORY_DOMAINS):
+        return True
+    if any(token in host for token in ("directory", "directories", "marketplace", "listing", "jobboard")):
+        return True
+    combined = f"{title} {snippet}".casefold()
+    return any(term in combined for term in EXCLUDED_RESULT_TERMS)
+
 
 def is_business_email_for_domain(email: str, website_domain: str) -> bool:
     """Accept company-domain mailboxes; reject free webmail and unrelated domains."""
@@ -247,7 +270,12 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                 break
             link = item.get("link", "")
             domain = extract_actual_domain(link)
-            if not domain or domain in seen_domains or any(domain == x or domain.endswith("." + x) for x in ("google.com", "bing.com", "facebook.com", "instagram.com", "linkedin.com", "yelp.com", "wikipedia.org")):
+            title = str(item.get("title", "") or "")
+            snippet = str(item.get("snippet", "") or "")
+            if (not domain or domain in seen_domains
+                    or _is_excluded_directory_result(domain, title, snippet)
+                    or any(domain == x or domain.endswith("." + x) for x in
+                           ("google.com", "bing.com", "facebook.com", "instagram.com", "linkedin.com", "wikipedia.org"))):
                 continue
             seen_domains.add(domain)
             base_url = "https://" + domain
