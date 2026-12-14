@@ -73,7 +73,9 @@ def _request_json(url, method="GET", payload=None, headers=None, timeout=15):
 
 
 def _supabase(method, resource, payload=None, query="", prefer="return=representation"):
-    base = os.getenv("SUPABASE_URL", "").rstrip("/")
+    base = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    while base.lower().endswith("/rest/v1"):
+        base = base[:-8].rstrip("/")
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
     if not base or not key:
         raise RuntimeError("Payment database is not configured.")
