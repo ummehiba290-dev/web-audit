@@ -528,6 +528,34 @@ def run_agency_cycle() -> Dict[str, Any]:
     if not isinstance(prospect_pool, list):
         prospect_pool = []
         crm_state["prospect_pool"] = prospect_pool
+
+    # Archive only explicitly identified legacy non-US held records. Unknown country
+    # evidence is never inferred from a TLD and is left untouched for manual review.
+    archived_non_us = []
+    archived_at = datetime.now(timezone.utc).isoformat()
+    archived_records = crm_state.setdefault("archived_unqualified", [])
+    retained_pool = []
+    for prospect in prospect_pool:
+        if not isinstance(prospect, dict):
+            retained_pool.append(prospect)
+            continue
+        country_code = str(prospect.get("country_code", "")).strip().upper()
+        status = str(prospect.get("status", "")).strip().upper()
+        if status == "HELD_COMPLIANCE" and country_code and country_code != "US":
+            archived = dict(prospect)
+            archived.update({
+                "status": "ARCHIVED_UNQUALIFIED",
+                "archived_at": archived_at,
+                "archive_reason": "Legacy non-US prospect archived during US-first queue cleanup",
+            })
+            archived_records.append(archived)
+            archived_non_us.append(archived)
+        else:
+            retained_pool.append(prospect)
+    if archived_non_us:
+        prospect_pool = retained_pool
+        crm_state["prospect_pool"] = prospect_pool
+        print(f"[CRM CLEANUP] Archived {len(archived_non_us)} explicitly non-US HELD_COMPLIANCE prospect(s); unknown-country records retained.")
     # Persist an attempt ledger before SMTP dispatch: a crash after send must not
     # cause the same prospect to receive another first-contact email next cycle.
     outreach_attempts = crm_state.setdefault("outreach_attempts", [])
