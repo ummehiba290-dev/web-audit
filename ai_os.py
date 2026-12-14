@@ -351,6 +351,14 @@ def dispatch_due_followups(commander: EmailCommander, crm_data: dict, now=None) 
     sent = cancelled = 0
     suppressed = {str(x).strip().lower() for x in crm_data.get("suppression_list", [])}
     postal_address = os.getenv("BUSINESS_POSTAL_ADDRESS", "").strip()
+    attempts = crm_data.setdefault("outreach_attempts", [])
+    ramp = evaluate_email_ramp(attempts, crm_data.get("leads", []))
+    remaining = max(0, int(ramp.get("daily_cap", 0)) - rolling_attempts_in_last_24h(attempts))
+    if not postal_address:
+        for lead in crm_data.get("leads", []):
+            if isinstance(lead, dict):
+                cancelled += cancel_pending_followups(lead, "COMPLIANCE_POSTAL_ADDRESS_MISSING")
+        return {"sent": 0, "cancelled": cancelled}
     for lead in crm_data.get("leads", []):
         if not isinstance(lead, dict):
             continue
@@ -363,6 +371,8 @@ def dispatch_due_followups(commander: EmailCommander, crm_data: dict, now=None) 
             cancelled += cancel_pending_followups(lead, "COMPLIANCE_RECHECK_FAILED")
             continue
         for item in due_followups(lead, now):
+            if remaining <= 0:
+                break
             step = item.get("step")
             if step == "CORE_WEB_VITALS":
                 subject = "Technical follow-up: " + str(lead.get("domain", "your website"))
@@ -385,10 +395,22 @@ def dispatch_due_followups(commander: EmailCommander, crm_data: dict, now=None) 
                 item.update({"status": "CANCELLED", "cancel_reason": "Suppressed before dispatch"})
                 cancelled += 1
                 continue
+            attempt = {
+                "email": email_addr, "domain": str(lead.get("domain", "")).strip().lower(),
+                "status": "ATTEMPTING", "attempted_at": now.isoformat(),
+                "message_id": "", "campaign_step": step,
+            }
+            attempts.append(attempt)
             if not commander.send_email(email_addr, subject, message):
+                attempt["status"] = "FAILED"
+                attempt["failed_at"] = now.isoformat()
                 item["last_error"] = "SMTP dispatch failed"
                 continue
+            attempt["status"] = "SENT"
+            attempt["sent_at"] = now.isoformat()
+            attempt["message_id"] = str(getattr(commander, "last_message_id", "") or "")
             item.update({"status": "SENT", "sent_at": now.isoformat()})
+            remaining -= 1
             sent += 1
             if step == "FINAL_BREAKUP":
                 lead["status"] = "ARCHIVED"
