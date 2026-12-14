@@ -11,8 +11,8 @@ class TestGeminiDraftNormalization(unittest.TestCase):
     def test_accepts_backup_style_fenced_json_and_appends_required_footer(self, mocked):
         mocked.return_value = 'Backup model response:\n```json\n' + json.dumps({
             "subject": "Website support for example.com",
-            "body": "Hello Example team, we noticed example.com and wanted to ask whether a new business portal or workflow automation is on your roadmap.",
-            "tier": "Custom scope"
+            "body": "Hello Example team, for example.com we offer the $199 Core Speed & Technical SEO Fix and the $499 Growth Suite. Which package interests you?",
+            "tier": "$199 Core Speed & Technical SEO Fix / $499 Growth Suite"
         }) + '\n```'
         result = generate_pitch({"business_name": "Example", "domain": "example.com"}, {"reachable": True})
         self.assertTrue(result["ai_generated"])
@@ -21,7 +21,7 @@ class TestGeminiDraftNormalization(unittest.TestCase):
         self.assertIn("Registered Office, London, SW1A 1AA", result["body"])
         self.assertIn("reply STOP", result["body"])
         self.assertNotIn("\\n", result["body"])
-        self.assertIn("\nUmmehiba Enterprises | Software & Automation", result["body"])
+        self.assertIn("This email is a business solicitation/advertisement.", result["body"])
 
     @patch("strategist.generate_text", return_value=None)
     def test_deterministic_fallback_always_contains_canonical_email_and_exact_client_domain(self, mocked):
@@ -62,7 +62,7 @@ class TestGeminiDraftNormalization(unittest.TestCase):
     def test_allows_only_canonical_brand_identity_and_lead_domain(self, mocked):
         mocked.return_value = json.dumps({
             "subject": "Website question for example.com",
-            "body": "Hello Example team, I noticed example.com and wanted to ask about your website roadmap. Portfolio: https://ummehiba290-dev.github.io/web-audit/ Contact: ummehiba290@gmail.com",
+            "body": "Hello Example team, for example.com we offer the $199 Core Speed & Technical SEO Fix and the $499 Growth Suite. Which package interests you?",
             "tier": "Custom scope"
         })
         result = generate_pitch({"business_name": "Example", "domain": "example.com"}, {"reachable": True})
