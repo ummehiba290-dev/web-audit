@@ -205,12 +205,24 @@ def deliver_order(order, output_dir):
     mid=send_delivery_email(order["client_email"],order["target_url"],report,bundle["zip_path"])
     return {"report":report,"bundle":bundle,"message_id":mid}
 
+def _normalise_supabase_base(value):
+    """Accept either a project URL or a project URL ending in /rest/v1."""
+    base = str(value or "").strip().rstrip("/")
+    suffix = "/rest/v1"
+    while base.lower().endswith(suffix):
+        base = base[:-len(suffix)].rstrip("/")
+    return base
+
+
 def _supabase_rpc(base, key, name, payload=None):
     """Call a public-schema RPC and preserve actionable PostgREST diagnostics."""
     import urllib.error
     import urllib.request
 
-    endpoint = base.rstrip("/") + "/rest/v1/rpc/" + name
+    base = _normalise_supabase_base(base)
+    if not base:
+        raise RuntimeError("Supabase URL is missing or invalid.")
+    endpoint = base + "/rest/v1/rpc/" + name
     data = json.dumps(payload or {}).encode("utf-8")
     req = urllib.request.Request(
         endpoint,
@@ -244,3 +256,48 @@ def _supabase_rpc(base, key, name, payload=None):
             f"PostgREST detail={detail or 'no response body'}"
         ) from exc
     return json.loads(raw.decode("utf-8")) if raw else None
+
+
+def execute_fulfillment_queue():
+    """Atomically lease only verified PAID non-sandbox orders and deliver them."""
+    base = _normalise_supabase_base(os.getenv("SUPABASE_URL", ""))
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+    if not base or not key:
+        raise RuntimeError("Supabase worker credentials missing")
+    results = []
+    with tempfile.TemporaryDirectory(prefix="ummehiba-delivery-") as work:
+        for _ in range(2):
+            claimed = _supabase_rpc(base, key, "claim_next_client_order")
+            if not claimed:
+                break
+            order = claimed[0] if isinstance(claimed, list) else claimed
+            if not isinstance(order, dict) or not order.get("id"):
+                raise RuntimeError("Queue claim returned an invalid order")
+            if str(order.get("order_id", "")).startswith("SANDBOX-"):
+                _supabase_rpc(base, key, "release_client_order_for_retry", {
+                    "p_id": order["id"], "p_error_code": "sandbox_order_blocked_by_production_worker",
+                })
+                raise RuntimeError("Production queue isolation violation: sandbox order was claimed.")
+            try:
+                if not order.get("target_url") or not order.get("client_email"):
+                    raise ValueError("incomplete_paid_order")
+                result = deliver_order(order, work)
+                saved = _supabase_rpc(base, key, "mark_client_order_delivered", {
+                    "p_id": order["id"],
+                    "p_message_id": result["message_id"],
+                    "p_report": result["report"],
+                })
+                if not isinstance(saved, dict) or saved.get("status") != "DELIVERED":
+                    raise RuntimeError("Database did not confirm delivery state")
+                results.append({"id": order["id"], "status": "DELIVERED",
+                                "message_id": result["message_id"]})
+            except Exception as exc:
+                try:
+                    _supabase_rpc(base, key, "release_client_order_for_retry", {
+                        "p_id": order["id"], "p_error_code": type(exc).__name__,
+                    })
+                except Exception:
+                    pass
+                results.append({"id": order["id"], "status": "FAILED_RETRY",
+                                "error": type(exc).__name__})
+    return results
