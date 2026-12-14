@@ -855,6 +855,7 @@ def run_agency_cycle() -> Dict[str, Any]:
             attempt["status"] = "SENT"
             attempt["sent_at"] = sent_at
             lead["status"] = "PITCHED"
+            lead["audit_os_offer"] = "AUDITOS_199_499"
             lead["audit_score"] = audit_res.get("performance_score", 0)
             lead["pitched_at"] = sent_at
             lead["audit_snapshot"] = {key: audit_res.get(key) for key in ("ttfb_ms", "has_mobile_viewport", "has_json_ld", "has_hsts") if audit_res.get(key) is not None}
