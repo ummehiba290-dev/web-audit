@@ -153,6 +153,8 @@ def _email_sources_from_site(base_url: str) -> list:
         base_url,
         urllib.parse.urljoin(base_url, "/contact"),
         urllib.parse.urljoin(base_url, "/contact-us"),
+        urllib.parse.urljoin(base_url, "/about"),
+        urllib.parse.urljoin(base_url, "/about-us"),
     ]
     for url in candidates:
         try:
@@ -366,12 +368,20 @@ def discover_verified_leads(query: str = "small businesses needing web developme
 def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
     """One-request-per-cycle Nominatim POI discovery; contacts and MX remain verified separately."""
     from datetime import datetime, timezone
+    # US-first rotation: one Nominatim query per cycle respects public-service rate limits.
     markets = [
-        ("US", "United States", "Dallas, Texas", "craft=roofer"),
-        ("GB", "United Kingdom", "Manchester, England", "plumbers"),
-        ("CA", "Canada", "Toronto, Ontario", "dentists"),
-        ("AU", "Australia", "Melbourne, Victoria", "electricians"),
-        ("AE", "United Arab Emirates", "Dubai", "business services"),
+        ("US", "United States", "Dallas, Texas", "roofing contractors"),
+        ("US", "United States", "Houston, Texas", "dentists"),
+        ("US", "United States", "Phoenix, Arizona", "medical clinics"),
+        ("US", "United States", "Miami, Florida", "accountants"),
+        ("US", "United States", "Atlanta, Georgia", "roofing contractors"),
+        ("US", "United States", "Chicago, Illinois", "dentists"),
+        ("US", "United States", "Los Angeles, California", "medical clinics"),
+        ("US", "United States", "New York, New York", "accounting firms"),
+        ("US", "United States", "Seattle, Washington", "local agencies"),
+        ("US", "United States", "Denver, Colorado", "roofing contractors"),
+        ("US", "United States", "Charlotte, North Carolina", "dentists"),
+        ("US", "United States", "Tampa, Florida", "medical clinics"),
     ]
     try:
         limit = max(1, min(int(limit), 10))
