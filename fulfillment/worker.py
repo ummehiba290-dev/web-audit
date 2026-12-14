@@ -240,7 +240,7 @@ def _supabase_rpc(base, key, name, payload=None):
         detail = " ".join(detail.split())[:4000]
         raise RuntimeError(
             f"Supabase RPC {name} failed: HTTP {exc.code} {exc.reason}; "
-            f"endpoint_host={urllib.parse.urlsplit(endpoint).hostname or 'invalid'}; "
+            f"endpoint_host={urlsplit(endpoint).hostname or 'invalid'}; "
             f"PostgREST detail={detail or 'no response body'}"
         ) from exc
     return json.loads(raw.decode("utf-8")) if raw else None
