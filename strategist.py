@@ -164,29 +164,26 @@ def generate_deal_closer_reply(client_message: str, lead_info: dict, intent: str
     if is_payment:
         reply_body = (
             f"Hi {biz_name},\n\n"
-            "Thank you for your confirmation. Our team has been notified. "
-            "Before any payment request, we will confirm the final scope, deliverables, timeline, and written quotation with you. "
-            "No invoice or payment link has been issued by this message.\n\n"
-            "Best regards,\nUmmehiba Enterprises\n"
-            "ummehiba290@gmail.com"
+            "Thank you for your interest in AuditOS. Our team has been notified. "
+            "The available packages are the $199 Core Speed & Technical SEO Fix and the $499 Growth Suite. "
+            "A team member will confirm scope and payment instructions separately; no invoice or payment link has been issued.\n\n"
+            "AuditOS: https://ummehiba290-dev.github.io/web-audit/\n"
+            "Ummehiba Enterprises | ummehiba290@gmail.com"
         )
     elif "discount" in lower_msg or "cheaper" in lower_msg or ("$" in lower_msg and any(d in lower_msg for d in ("200", "250", "300", "1000", "2000", "3000", "4000"))):
         reply_body = (
             f"Hi {biz_name},\n\n"
-            "Thank you for sharing your budget. We price projects according to the agreed deliverables, "
-            "technical complexity, integrations, milestones, and support requirements. "
-            "We do not apply a fixed package price to every project.\n\n"
-            "The $199 Core package covers speed and technical SEO fixes; the $499 Growth Suite provides a broader growth-focused audit and implementation bundle. \n\n"
+            "Thank you for sharing your budget. AuditOS has two fixed packages: $199 Core Speed & Technical SEO Fix and $499 Growth Suite. "
+            "The Core package focuses on speed and technical SEO fixes; Growth Suite provides a broader growth-focused audit and implementation bundle.\n\n"
             "Best regards,\nUmmehiba Enterprises\n"
             "ummehiba290@gmail.com"
         )
     else:
         reply_body = (
             f"Hi {biz_name},\n\n"
-            "Thank you for your response. We build business websites, client portals, custom software platforms, "
-            "and AI-assisted workflows.\n\n"
-            "To recommend the right approach, please share the main outcome you need, any essential integrations, "
-            "and your preferred delivery timeframe. We will use that to prepare a clear scope and quotation.\n\n"
+            "Thank you for your response. AuditOS offers two fixed website packages: $199 Core Speed & Technical SEO Fix and $499 Growth Suite. "
+            "The Core package focuses on speed and technical SEO fixes; Growth Suite provides a broader growth-focused audit and implementation bundle.\n\n"
+            "Would you like details on the Core package or Growth Suite?\n\n"
             "AuditOS: https://ummehiba290-dev.github.io/web-audit/\n\n"
             "Best regards,\nUmmehiba Enterprises\n"
             "ummehiba290@gmail.com"
@@ -199,7 +196,7 @@ def generate_deal_closer_reply(client_message: str, lead_info: dict, intent: str
             "portfolio claims, completed work, or technical capabilities. Ask only the most useful next question. "
             "Never issue or promise invoices, payment links, bank details, or payment instructions. Offer only $199 Core Speed & Technical SEO Fix or $499 Growth Suite; do not pitch agency development or custom services. "
             "Do not accept scope or contractual terms on behalf of the company. "
-            "Keep the reply under 140 words and include the company identity and portfolio URL.\n\n"
+            "Keep the reply under 140 words and include the company identity and the exact AuditOS URL https://ummehiba290-dev.github.io/web-audit/. Mention both exact packages; never include a portfolio link.\n\n"
             f"Business: {biz_name}\nDomain: {lead_info.get('domain', '')}\n"
             f"Client message (quoted):\n{client_message[:3000]}"
         )
