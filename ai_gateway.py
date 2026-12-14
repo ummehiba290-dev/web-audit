@@ -6,8 +6,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-TRANSIENT_HTTP_ERRORS = {500, 502, 503, 504}
-RETRY_DELAYS_SECONDS = (1, 2)
+TRANSIENT_HTTP_ERRORS = {429, 500, 502, 503, 504}
+RETRY_DELAYS_SECONDS = (1, 2, 4)
 DEFAULT_MODEL = "gemini-3.8-flash"
 # Current supported fallback IDs; retired 1.5/2.0/2.5 names are intentionally excluded.
 DEFAULT_FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite")
