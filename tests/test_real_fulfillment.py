@@ -1,7 +1,8 @@
-import tempfile, unittest, zipfile
+import io, tempfile, unittest, zipfile
+from urllib.error import HTTPError
 from pathlib import Path
 from unittest.mock import patch
-from fulfillment.worker import Page, minify_css, build_optimization_zip
+from fulfillment.worker import Page, minify_css, build_optimization_zip, _supabase_rpc
 from crypto_checkout import validate_finished_payment
 
 class RealFulfillmentTests(unittest.TestCase):
@@ -20,6 +21,14 @@ class RealFulfillmentTests(unittest.TestCase):
         payment["actually_paid"] = "100"
         payment["pay_currency"] = "usdt"
         self.assertEqual(validate_finished_payment(order, payment), (False, "wrong_asset_or_network"))
+
+    @patch('urllib.request.urlopen')
+    def test_rpc_http_error_includes_postgrest_diagnostic(self, urlopen):
+        body = b'{"code":"PGRST202","message":"function not found in schema cache"}'
+        error = HTTPError('https://project.supabase.co/rest/v1/rpc/claim_next_client_order', 404, 'Not Found', {}, io.BytesIO(body))
+        urlopen.side_effect = error
+        with self.assertRaisesRegex(RuntimeError, 'PGRST202'):
+            _supabase_rpc('https://project.supabase.co', 'service-key', 'claim_next_client_order')
 
     def test_css_minification(self):
         self.assertEqual(minify_css("/*x*/ .a { color: red; }"),".a{color:red;}")
