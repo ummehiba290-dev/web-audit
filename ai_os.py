@@ -537,10 +537,10 @@ def run_agency_cycle() -> Dict[str, Any]:
                 )
             if sum(1 for item in leads_discovered if _passes_discovery_compliance(item)) < 2:
                 recovery_queries = [
-                    "independent dentists medical clinics accounting firms contractors United Kingdom official website contact",
-                    "local logistics freight companies dental clinics accounting practices Canada Australia official contact",
-                    "US local roofing plumbing electrical contractors dental clinics accounting firms official website",
-                    "Dubai UAE local medical clinics logistics contractors accounting firms official website contact",
+                    "US independent dentists medical clinics official business website contact",
+                    "US roofing contractors local official company website contact",
+                    "US accounting firms bookkeeping practices official website contact",
+                    "US local digital marketing web agencies official website contact",
                 ]
                 recovered = recover_until_compliant(
                     recovery_queries,
