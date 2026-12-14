@@ -288,8 +288,8 @@ class handler(BaseHTTPRequestHandler):
         try:
             payload = _read_json(self)
             if payload.get("action") == "create":
-                origin = os.getenv("CHECKOUT_ALLOWED_ORIGIN", "").strip()
-                if not origin or self.headers.get("Origin", "") != origin:
+                origin = os.getenv("CHECKOUT_ALLOWED_ORIGIN", "https://ummehiba290-dev.github.io").strip()
+                if self.headers.get("Origin", "") != origin:
                     raise PermissionError("Checkout origin is not allowed.")
                 result = _create_checkout(payload, self.client_address[0] if self.client_address else "")
                 _json_response(self, 201, result)
