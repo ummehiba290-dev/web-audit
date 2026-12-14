@@ -18,7 +18,11 @@ class ProductionPaymentContractTests(unittest.TestCase):
         schema = (ROOT / "supabase" / "migrations" / "20261213_canonical_client_orders.sql").read_text(encoding="utf-8")
 
         self.assertIn('"client_orders"', checkout)
-        self.assertIn('"client_orders"', worker)
+        # The worker intentionally accesses the table only through privileged,
+        # atomic RPCs; it must not issue direct table writes or bypass row leases.
+        self.assertIn('"claim_next_client_order"', worker)
+        self.assertIn('"mark_client_order_delivered"', worker)
+        self.assertIn('"client_orders"', schema)
         self.assertRegex(schema, r"create table if not exists public\.client_orders")
         self.assertIn("provider_invoice_id", schema)
         self.assertIn("target_url", schema)
