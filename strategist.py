@@ -175,6 +175,7 @@ def generate_deal_closer_reply(client_message: str, lead_info: dict, intent: str
             f"Hi {biz_name},\n\n"
             "Thank you for sharing your budget. AuditOS has two fixed packages: $199 Core Speed & Technical SEO Fix and $499 Growth Suite. "
             "The Core package focuses on speed and technical SEO fixes; Growth Suite provides a broader growth-focused audit and implementation bundle.\n\n"
+            "AuditOS: https://ummehiba290-dev.github.io/web-audit/\n"
             "Best regards,\nUmmehiba Enterprises\n"
             "ummehiba290@gmail.com"
         )
