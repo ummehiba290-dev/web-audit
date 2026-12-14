@@ -377,16 +377,17 @@ def dispatch_due_followups(commander: EmailCommander, crm_data: dict, now=None) 
             if step == "CORE_WEB_VITALS":
                 subject = "Technical follow-up: " + str(lead.get("domain", "your website"))
                 message = ("Hello " + str(lead.get("business_name", "team")) + ",\n\n"
-                    "Following up on the limited public-page checks shared earlier. Core Web Vitals require field data or a dedicated lab run; no LCP, INP, or CLS result is being claimed. If this is a priority, reply with the page you would like reviewed.\n\n")
+                    "Following up on the limited public-page checks shared earlier. Core Web Vitals require field data or a dedicated lab run; no LCP, INP, or CLS result is being claimed. AuditOS offers the $199 Core Speed & Technical SEO Fix and the $499 Growth Suite. Which would be more relevant?\n\n")
             elif step == "FINAL_BREAKUP":
                 subject = "Closing the loop: " + str(lead.get("domain", "your website"))
                 message = ("Hello " + str(lead.get("business_name", "team")) + ",\n\n"
-                    "This is my final follow-up. I will close our outreach record after this note; no action is needed if this is not a current priority.\n\n")
+                    "This is my final follow-up. AuditOS offers the $199 Core Speed & Technical SEO Fix and the $499 Growth Suite. I will close our outreach record after this note; no action is needed if this is not a current priority.\n\n")
             else:
                 item.update({"status": "CANCELLED", "cancel_reason": "Unknown cadence step"})
                 cancelled += 1
                 continue
-            message += ("Ummehiba Enterprises | Software & Automation\n"
+            message += ("Ummehiba AuditOS | Website Audit & Fulfillment\n"
+                "https://ummehiba290-dev.github.io/web-audit/\n"
                 "ummehiba290@gmail.com\n"
                 "This email is a business solicitation/advertisement.\n"
                 "Business postal address: " + postal_address + "\n"
@@ -855,6 +856,7 @@ def run_agency_cycle() -> Dict[str, Any]:
             attempt["status"] = "SENT"
             attempt["sent_at"] = sent_at
             lead["status"] = "PITCHED"
+            lead["audit_os_offer"] = "AUDITOS_199_499"
             lead["audit_score"] = audit_res.get("performance_score", 0)
             lead["pitched_at"] = sent_at
             lead["audit_snapshot"] = {key: audit_res.get(key) for key in ("ttfb_ms", "has_mobile_viewport", "has_json_ld", "has_hsts") if audit_res.get(key) is not None}
@@ -927,7 +929,8 @@ def run_agency_cycle() -> Dict[str, Any]:
     guard.save_crm_state(crm_state)
     public_metrics = guard.export_public_metrics(crm_state)
     sent_this_cycle = [
-        {"business_name": lead.get("business_name", ""), "domain": lead.get("domain", ""), "email": lead.get("email", "")}
+        {"business_name": lead.get("business_name", ""), "domain": lead.get("domain", ""),
+         "email": lead.get("email", ""), "audit_os_offer": lead.get("audit_os_offer", "")}
         for lead in leads
         if lead.get("pitched_at") and str(lead.get("pitched_at", "")) >= cycle_started_at
     ]
@@ -950,6 +953,8 @@ def run_agency_cycle() -> Dict[str, Any]:
         "email_ramp_opt_out_rate": ramp_status["opt_out_rate"],
         "prospects_reviewed_this_cycle": prospects_reviewed_this_cycle,
         "prospects_ready_for_dispatch": metrics["prospects_ready_for_dispatch"],
+        "us_prospects_ready_for_dispatch": sum(1 for item in prospect_pool if isinstance(item, dict) and str(item.get("country_code", "")).upper() == "US" and str(item.get("status", "")).upper() == "READY_FOR_DISPATCH" and item.get("outreach_ready") is True and item.get("guardian_draft_validated") is True),
+        "audit_os_pitches_dispatched": sum(1 for lead in sent_this_cycle if lead.get("audit_os_offer") == "AUDITOS_199_499"),
         "compliance_skips_this_cycle": compliance_skips_this_cycle,
         "compliance_skip_reasons": compliance_skip_reasons,
         "run_url": (

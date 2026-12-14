@@ -32,13 +32,13 @@ class TestUmmehibaAgencySystem(unittest.TestCase):
             "GENERAL_INQUIRY",
         )
         mocked_generate.assert_not_called()
-        self.assertIn("Portfolio:", result["reply_body"])
+        self.assertIn("AuditOS:", result["reply_body"])
         self.assertEqual(result["action"], "ANSWER_INQUIRY")
 
     @patch.dict(os.environ, {"GEMINI_CLIENT_DATA_ALLOWED": "true"})
     @patch("strategist.generate_text", return_value=json.dumps({
         "subject": "Re: Your enquiry",
-        "body": "Hello from Ummehiba Enterprises. Portfolio: https://ummehiba290-dev.github.io/portfolio/",
+        "body": "Hello from Ummehiba Enterprises. Legacy URL: https://legacy.example/agency/",
         "tier": "Discovery",
     }))
     def test_client_email_ai_processing_requires_explicit_opt_in(self, mocked_generate):
@@ -56,10 +56,8 @@ class TestUmmehibaAgencySystem(unittest.TestCase):
     def test_postal_address_is_appended_locally_not_sent_to_gemini(self, mocked_generate):
         mocked_generate.return_value = json.dumps({
             "subject": "A quick website question",
-            "body": "Hello Example Business team, we reviewed example.com and identified a question about your website roadmap. "
-                    "Portfolio: https://ummehiba290-dev.github.io/web-audit/ "
-                    "Contact ummehiba290@gmail.com. Reply STOP to opt out. "
-                    "This email is a business solicitation/advertisement.",
+            "body": "Hello Example Business team, for example.com we offer the $199 Core Speed & Technical SEO Fix and the $499 Growth Suite. "
+                    "Which package is more relevant to your website priorities?",
             "tier": "Custom scope-based quotation",
         })
         result = generate_pitch(
@@ -78,7 +76,7 @@ class TestUmmehibaAgencySystem(unittest.TestCase):
         mocked_generate.return_value = json.dumps({
             "subject": "A quick question",
             "body": "Hello, Ummehiba Enterprises can help. Please stop by our website. "
-                    "Portfolio: https://ummehiba290-dev.github.io/portfolio/ "
+                    "Legacy agency URL: https://legacy.example/agency/ "
                     "Contact ummehiba290@gmail.com. This is a business solicitation/advertisement. "
                     "Business postal address: Registered Office, City, ZIP",
         })
@@ -547,20 +545,37 @@ class TestUmmehibaEnterpriseEngine(unittest.TestCase):
             os.remove(test_file)
 
     @patch("boardroom._post_discord", return_value=True)
-    def test_cycle_telemetry_uses_post_dispatch_quota_snapshot(self, mocked_post):
+    @patch("boardroom._audit_os_supabase_metrics", return_value={
+        "connected": True, "paid_199": 2, "paid_499": 1,
+        "verified_webhooks": 3, "zip_deliveries": 2,
+    })
+    def test_cycle_telemetry_reports_auditos_metrics_from_verified_sources(self, mocked_supabase, mocked_post):
         send_cycle_telemetry(
-            {"agency_status": "PRODUCTION", "total_mails_sent": 4,
-             "cold_emails_sent_this_cycle": 1, "reply_emails_sent_this_cycle": 0},
-            {"attempts_last_24h": 3, "daily_attempt_limit": 6,
-             "first_contact_cycle_limit": 2},
+            {"agency_status": "PRODUCTION", "total_leads_analyzed": 12},
+            {"hunted_total": 12, "us_prospects_ready_for_dispatch": 2,
+             "audit_os_pitches_dispatched": 1,
+             "recent_outreach": [{"business_name": "Example", "domain": "example.com"}]},
             webhook_url="https://discord.example/webhook",
         )
         payload = mocked_post.call_args.args[1]
-        email_field = next(f["value"] for f in payload["embeds"][0]["fields"] if f["name"] == "📧 Email Agent (Closer)")
-        self.assertIn("Total Mails Sent (verified CRM): **4**", email_field)
-        self.assertIn("3/6", email_field)
-        self.assertIn("remaining **3**", email_field)
-        self.assertIn("2 first-contact per run", email_field)
+        embed = payload["embeds"][0]
+        self.assertEqual(embed["title"], "⚡ UMMEHIBA AUDITOS™ — SaaS & Fulfillment Engine Report")
+        fields = {item["name"]: str(item["value"]) for item in embed["fields"]}
+        self.assertIn("12", fields["🔎 Discovered SMBs & Valid-MX Domains"])
+        self.assertEqual(fields["🇺🇸 Prospects Ready for Dispatch (US Targets)"], "2")
+        self.assertIn("Verified CRM dispatches: **1**", fields["📨 Real Dispatched Cold Pitches ($199/$499 Turnkey Offers)"])
+        self.assertIn("$199 Core Speed & Technical SEO Fix paid orders: **2**", fields["💳 Paid Orders & Webhooks Verified ($199 / $499)"])
+        self.assertIn("Verified FINISHED payment webhook events: **3**", fields["💳 Paid Orders & Webhooks Verified ($199 / $499)"])
+        self.assertEqual(fields["📦 Turnkey ZIP Deliveries Dispatched (Gmail SMTP)"], "2")
+        mocked_supabase.assert_called_once()
+
+    @patch("boardroom._audit_os_supabase_metrics", return_value={"connected": False})
+    @patch("boardroom._post_discord", return_value=True)
+    def test_cycle_telemetry_shows_not_connected_instead_of_invented_saas_counts(self, mocked_post, mocked_supabase):
+        send_cycle_telemetry({"agency_status": "AUDIT_ONLY"}, {}, webhook_url="https://discord.example/webhook")
+        fields = {item["name"]: str(item["value"]) for item in mocked_post.call_args.args[1]["embeds"][0]["fields"]}
+        self.assertIn("Not connected", fields["💳 Paid Orders & Webhooks Verified ($199 / $499)"])
+        self.assertEqual(fields["📦 Turnkey ZIP Deliveries Dispatched (Gmail SMTP)"], "Not connected")
 
     def test_email_commander_blocks_noncanonical_sender_identity(self):
         cmd = EmailCommander(audit_mode=False, user="info@ummehiba.com", password="test")
