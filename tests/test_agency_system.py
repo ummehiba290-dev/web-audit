@@ -76,7 +76,7 @@ class TestUmmehibaAgencySystem(unittest.TestCase):
         mocked_generate.return_value = json.dumps({
             "subject": "A quick question",
             "body": "Hello, Ummehiba Enterprises can help. Please stop by our website. "
-                    "Portfolio: https://ummehiba290-dev.github.io/portfolio/ "
+                    "Legacy agency URL: https://legacy.example/agency/ "
                     "Contact ummehiba290@gmail.com. This is a business solicitation/advertisement. "
                     "Business postal address: Registered Office, City, ZIP",
         })
