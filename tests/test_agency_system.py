@@ -3,6 +3,8 @@ import json
 import io
 import urllib.error
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from unittest.mock import patch
 from cryptography.fernet import Fernet
 
@@ -80,10 +82,12 @@ class TestUmmehibaAgencySystem(unittest.TestCase):
                     "Contact ummehiba290@gmail.com. This is a business solicitation/advertisement. "
                     "Business postal address: Registered Office, City, ZIP",
         })
-        result = generate_pitch(
-            {"business_name": "Example Business", "domain": "example.com"},
-            {"reachable": True, "ttfb_ms": 900, "mobile_viewport": True},
-        )
+        # Expected negative validation: keep rejection diagnostics out of CI logs.
+        with redirect_stdout(StringIO()):
+            result = generate_pitch(
+                {"business_name": "Example Business", "domain": "example.com"},
+                {"reachable": True, "ttfb_ms": 900, "mobile_viewport": True},
+            )
         self.assertFalse(result["ai_generated"])
         self.assertIn("reply STOP", result["body"])
 
