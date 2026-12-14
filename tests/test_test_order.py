@@ -5,6 +5,7 @@ from fulfillment.worker import deliver_order
 
 
 class SyntheticTestOrder(unittest.TestCase):
+    @patch.dict("os.environ", {}, clear=True)
     def test_paid_order_audit_bundle_and_delivery_receipt_are_wired(self):
         order = {
             "id": "TEST-ORDER-0001",
