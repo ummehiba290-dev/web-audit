@@ -133,13 +133,20 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
             ai_lower = ai_body.lower()
             if "payment link" in ai_lower or "invoice" in ai_lower:
                 raise ValueError("draft contains prohibited payment/invoice language")
-            # Remove model-supplied footer fragments and append one canonical footer.
-            ai_body = "\n".join(
+            # Strip model-supplied footer tokens without deleting lead-specific prose
+            # that happens to share a line with a portfolio/email field.
+            ai_body = re.sub(
+                r"(?i)portfolio:\\s*" + re.escape(canonical_portfolio),
+                "", ai_body,
+            )
+            ai_body = ai_body.replace(canonical_portfolio, "").replace(canonical_email, "")
+            ai_body = "\\n".join(
                 line for line in ai_body.splitlines()
-                if not any(marker in line.lower() for marker in (
-                    canonical_email, canonical_portfolio.lower(), "portfolio:",
-                    "business solicitation/advertisement", "business postal address:",
-                    "reply stop", "ummehiba enterprises | software",
+                if line.strip() and not line.strip().lower().startswith((
+                    "this email is a business solicitation/advertisement",
+                    "business postal address:",
+                    "if this is not relevant, reply stop",
+                    "ummehiba enterprises | software",
                 ))
             ).strip()
             footer = (
