@@ -261,7 +261,7 @@
       endpoint.searchParams.set('strategy', 'mobile');
       endpoint.searchParams.append('category', 'performance');
       endpoint.searchParams.append('category', 'seo');
-      const response = await fetch(endpoint.toString());
+      const response = await fetch(endpoint.toString(), { signal: AbortSignal.timeout(25000) });
       if (!response.ok) throw new Error('PageSpeed Insights returned HTTP ' + response.status);
       const payload = await response.json();
       const categories = payload.lighthouseResult?.categories || {};
@@ -288,7 +288,13 @@
         resultsDashboard.classList.remove('hidden');
         resultsDashboard.scrollIntoView({ behavior: 'smooth' });
       } catch (error) {
-        loadingStatus.textContent = 'Live audit unavailable: ' + error.message + '. No estimated score has been substituted.';
+        const rateLimited = /429|rate.?limit|quota|RESOURCE_EXHAUSTED/i.test(String(error && error.message || error));
+        loadingStatus.textContent = rateLimited
+          ? 'Google PageSpeed is temporarily rate-limited. No score was estimated. You can retry in a few minutes or continue directly to a package below.'
+          : 'Live measurement is temporarily unavailable. No estimated score was substituted. You can retry or continue to package checkout below.';
+        resultsDashboard.classList.add('hidden');
+      } finally {
+        loadingBox.classList.add('hidden');
       }
     }
 
@@ -320,7 +326,7 @@
     }
 
     // Configure these public values after deploying the API and registering Turnstile.
-    window.UMMEHIBA_CHECKOUT_API = '/api/create-order';
+    window.UMMEHIBA_CHECKOUT_API = 'https://web-audit-pi.vercel.app/api/create-order';
     const turnstileSiteKey = document.getElementById('turnstileWidget').dataset.sitekey;
     let turnstileWidgetId = null;
     function renderCheckoutTurnstile() {
@@ -337,16 +343,14 @@
       const email = document.getElementById('modalEmail').value.trim();
       if (!targetUrl) { status.textContent = 'Please enter a valid public website URL.'; return; }
       if (document.getElementById('websiteHoneypot').value) return;
-      if (window.UMMEHIBA_CHECKOUT_API.includes('YOUR-WEB-AUDIT-VERCEL-DOMAIN')) {
-        status.textContent = 'Secure checkout is not activated yet. Please contact ummehiba290@gmail.com.';
-        return;
+      // Missing/pending Turnstile keys are reported clearly. The API remains
+      // fail-closed and will reject checkout until its server-side verifier is configured.
+      const turnstileReady = Boolean(window.turnstile && turnstileWidgetId !== null);
+      const token = turnstileReady ? window.turnstile.getResponse(turnstileWidgetId) : '';
+      if (turnstileReady && !token) { status.textContent = 'Please complete the security check.'; return; }
+      if (!turnstileReady) {
+        status.textContent = 'Security verification is still being configured. Checkout will continue only if the secure payment server permits its approved fallback.';
       }
-      if (!window.turnstile || turnstileWidgetId === null) {
-        status.textContent = 'Security verification is not configured yet.';
-        return;
-      }
-      const token = window.turnstile.getResponse(turnstileWidgetId);
-      if (!token) { status.textContent = 'Please complete the security check.'; return; }
       const packageCode = currentSelectedPackage.includes('$499') ? 'GROWTH_SUITE' : ((currentSelectedPackage.includes('CUSTOM') || currentSelectedPackage.includes('$1,000')) ? 'CUSTOM_ENTERPRISE' : 'CORE_AUDIT_FIX');
       const customAmount = packageCode === 'CUSTOM_ENTERPRISE' ? Number(document.getElementById('customAmount').value) : null;
       if (packageCode === 'CUSTOM_ENTERPRISE' && (!Number.isFinite(customAmount) || customAmount < 1000 || customAmount > 99999999.99)) {
