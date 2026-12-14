@@ -136,7 +136,7 @@ class TestCryptoCheckout(unittest.TestCase):
         with patch.dict("os.environ", {"CHECKOUT_ALLOWED_ORIGIN": "https://ummehiba290-dev.github.io"}, clear=False):
             _cors_headers(handler)
         self.assertEqual(handler.sent["Access-Control-Allow-Origin"], "https://ummehiba290-dev.github.io")
-        self.assertEqual(handler.sent["Access-Control-Allow-Methods"], "POST, OPTIONS")
+        self.assertEqual(handler.sent["Access-Control-Allow-Methods"], "GET, POST, OPTIONS, PUT, DELETE")
         self.assertIn("X-Turnstile-Token", handler.sent["Access-Control-Allow-Headers"])
         self.assertIn("Authorization", handler.sent["Access-Control-Allow-Headers"])
 
