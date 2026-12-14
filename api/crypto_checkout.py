@@ -35,10 +35,10 @@ def _cors_headers(handler):
     # (for example provider IPNs and curl without Origin), use the wildcard.
     allowed_origin = configured_origin if request_origin == configured_origin else "*"
     handler.send_header("Access-Control-Allow-Origin", allowed_origin)
-    handler.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+    handler.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS, PUT, DELETE")
     handler.send_header(
         "Access-Control-Allow-Headers",
-        "Content-Type, X-Turnstile-Token, Authorization, X-Nowpayments-Sig"
+        "Content-Type, X-Turnstile-Token, Authorization, x-requested-with, X-Nowpayments-Sig"
     )
     handler.send_header("Access-Control-Max-Age", "600")
     handler.send_header("Vary", "Origin")
