@@ -705,7 +705,7 @@ def run_agency_cycle() -> Dict[str, Any]:
             and domain.casefold() in body.casefold()
             and postal_address and postal_address.casefold() in body.casefold()
             and "london" in postal_address.casefold()
-            and re.search(r"\\b[A-Z]{1,2}\\d[A-Z\\d]?\\s*\\d[A-Z]{2}\\b", postal_address, re.I)
+            and re.search(r"\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b", postal_address, re.I)
             and "reply stop" in body.casefold()
             and "business solicitation/advertisement" in body.casefold()
         )
