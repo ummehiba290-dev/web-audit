@@ -206,65 +206,41 @@ def deliver_order(order, output_dir):
     return {"report":report,"bundle":bundle,"message_id":mid}
 
 def _supabase_rpc(base, key, name, payload=None):
+    """Call a public-schema RPC and preserve actionable PostgREST diagnostics."""
+    import urllib.error
     import urllib.request
+
+    endpoint = base.rstrip("/") + "/rest/v1/rpc/" + name
     data = json.dumps(payload or {}).encode("utf-8")
     req = urllib.request.Request(
-        base + "/rest/v1/rpc/" + name,
+        endpoint,
         data=data,
-        headers={"apikey": key, "Authorization": "Bearer " + key,
-                 "Content-Type": "application/json", "Prefer": "return=representation"},
+        headers={
+            "apikey": key,
+            "Authorization": "Bearer " + key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Content-Profile": "public",
+            "Accept-Profile": "public",
+            "Prefer": "return=representation",
+        },
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=25) as response:
-        raw = response.read(2_000_000)
+    try:
+        with urllib.request.urlopen(req, timeout=25) as response:
+            raw = response.read(2_000_000)
+    except urllib.error.HTTPError as exc:
+        # PostgREST returns a structured JSON body (often PGRST202 when the
+        # function is missing from the schema cache). Keep it in Actions logs
+        # so operators can distinguish a bad URL, missing RPC, and privilege error.
+        try:
+            detail = exc.read(16_384).decode("utf-8", "replace")
+        except Exception:
+            detail = ""
+        detail = " ".join(detail.split())[:4000]
+        raise RuntimeError(
+            f"Supabase RPC {name} failed: HTTP {exc.code} {exc.reason}; "
+            f"endpoint_host={urllib.parse.urlsplit(endpoint).hostname or 'invalid'}; "
+            f"PostgREST detail={detail or 'no response body'}"
+        ) from exc
     return json.loads(raw.decode("utf-8")) if raw else None
-
-
-def execute_fulfillment_queue():
-    """Atomically lease only PAID client_orders; deliver and record against the same row."""
-    base = os.getenv("SUPABASE_URL", "").rstrip("/")
-    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
-    if not base or not key:
-        raise RuntimeError("Supabase worker credentials missing")
-    results = []
-    with tempfile.TemporaryDirectory(prefix="ummehiba-delivery-") as work:
-        # Bound each run; the database RPC uses SKIP LOCKED and a lease to prevent
-        # concurrent scheduled workers from claiming the same order.
-        for _ in range(2):
-            claimed = _supabase_rpc(base, key, "claim_next_client_order")
-            if not claimed:
-                break
-            order = claimed[0] if isinstance(claimed, list) else claimed
-            if not isinstance(order, dict) or not order.get("id"):
-                raise RuntimeError("Queue claim returned an invalid order")
-            # Defense in depth: production must never deliver sandbox-prefixed rows.
-            if str(order.get("order_id", "")).startswith("SANDBOX-"):
-                _supabase_rpc(base, key, "release_client_order_for_retry", {
-                    "p_id": order["id"], "p_error_code": "sandbox_order_blocked_by_production_worker",
-                })
-                raise RuntimeError("Production queue isolation violation: sandbox order was claimed.")
-            try:
-                if not order.get("target_url") or not order.get("client_email"):
-                    raise ValueError("incomplete_paid_order")
-                result = deliver_order(order, work)
-                saved = _supabase_rpc(base, key, "mark_client_order_delivered", {
-                    "p_id": order["id"],
-                    "p_message_id": result["message_id"],
-                    "p_report": result["report"],
-                })
-                if not isinstance(saved, dict) or saved.get("status") != "DELIVERED":
-                    raise RuntimeError("Database did not confirm delivery state")
-                results.append({"id": order["id"], "status": "DELIVERED",
-                                "message_id": result["message_id"]})
-            except Exception as exc:
-                # Failed work remains paid but is returned to RETRY by a guarded RPC.
-                try:
-                    _supabase_rpc(base, key, "release_client_order_for_retry", {
-                        "p_id": order["id"], "p_error_code": type(exc).__name__,
-                    })
-                except Exception:
-                    # If Supabase is unavailable, the lease expires and can be reclaimed.
-                    pass
-                results.append({"id": order["id"], "status": "FAILED_RETRY",
-                                "error": type(exc).__name__})
-    return results
