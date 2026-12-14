@@ -1,0 +1,62 @@
+name: Verify GitHub Pages sitemap
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sitemap.xml"
+      - "robots.txt"
+      - "public/sitemap.xml"
+      - "public/robots.txt"
+      - ".github/workflows/verify-pages-sitemap.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-live-sitemap:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait for GitHub Pages and verify live sitemap
+        shell: bash
+        run: |
+          set -euo pipefail
+          SITEMAP_URL="https://ummehiba290-dev.github.io/web-audit/sitemap.xml"
+          ROBOTS_URL="https://ummehiba290-dev.github.io/web-audit/robots.txt"
+          mkdir -p /tmp/site-check
+          ok=0
+          for attempt in $(seq 1 30); do
+            code=$(curl --silent --show-error --location --output /tmp/site-check/sitemap.xml --write-out "%{http_code}" "$SITEMAP_URL" || true)
+            if [ "$code" = "200" ]; then
+              ok=1
+              break
+            fi
+            echo "Sitemap not ready yet (HTTP $code), attempt $attempt/30"
+            sleep 20
+          done
+          if [ "$ok" -ne 1 ]; then
+            echo "Live sitemap did not return HTTP 200 after retries."
+            exit 1
+          fi
+          echo "Sitemap HTTP status: $code"
+          python - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          raw = Path("/tmp/site-check/sitemap.xml").read_bytes()
+          assert not raw.startswith(b"\\xef\\xbb\\xbf"), "UTF-8 BOM detected"
+          text = raw.decode("utf-8", errors="strict")
+          root = ET.fromstring(text)
+          expected = "{http://www.sitemaps.org/schemas/sitemap/0.9}urlset"
+          assert root.tag == expected, f"Unexpected root element: {root.tag}"
+          urls = root.findall("{http://www.sitemaps.org/schemas/sitemap/0.9}url")
+          assert urls, "Sitemap contains no URL entries"
+          locs = [u.findtext("{http://www.sitemaps.org/schemas/sitemap/0.9}loc") for u in urls]
+          assert "https://ummehiba290-dev.github.io/web-audit/" in locs, f"Expected canonical URL missing: {locs}"
+          print(f"Valid UTF-8 XML sitemap; {len(urls)} URL(s); no BOM.")
+          PY
+          robots_code=$(curl --silent --show-error --location --output /tmp/site-check/robots.txt --write-out "%{http_code}" "$ROBOTS_URL")
+          test "$robots_code" = "200"
+          grep -F "Sitemap: $SITEMAP_URL" /tmp/site-check/robots.txt
+          grep -F "Allow: /" /tmp/site-check/robots.txt
+          echo "robots.txt HTTP status: $robots_code"
