@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ummehiba290-dev.github.io/web-audit/sitemap.xml
