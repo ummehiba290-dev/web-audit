@@ -23,6 +23,16 @@ class TestGeminiDraftNormalization(unittest.TestCase):
         self.assertNotIn("\\n", result["body"])
         self.assertIn("\nUmmehiba Enterprises | Software & Automation", result["body"])
 
+    @patch("strategist.generate_text", return_value=None)
+    def test_deterministic_fallback_always_contains_canonical_email_and_exact_client_domain(self, mocked):
+        lead = {"business_name": "Northstar Dental", "domain": "northstardental.co.uk"}
+        result = generate_pitch(lead, audit=None)
+        self.assertFalse(result["ai_generated"])
+        self.assertIn("northstardental.co.uk", result["body"])
+        self.assertIn("ummehiba290@gmail.com", result["body"])
+        self.assertIn("https://ummehiba290-dev.github.io/web-audit/", result["body"])
+        self.assertIn("reply STOP", result["body"])
+
     @patch.dict("os.environ", {"BUSINESS_POSTAL_ADDRESS": "Registered Office, London, SW1A 1AA"})
     @patch("strategist.generate_text")
     def test_rejects_valid_json_that_is_not_personalized(self, mocked):
@@ -33,7 +43,7 @@ class TestGeminiDraftNormalization(unittest.TestCase):
         })
         result = generate_pitch({"business_name": "Example", "domain": "example.com"}, {"reachable": True})
         self.assertFalse(result["ai_generated"])
-        self.assertIn("reply STOP", result["body"])  # safe fallback contains the mandatory opt-out; it is not AI-approved for live sending
+        self.assertIn("reply STOP", result["body"])
 
     @patch("strategist.generate_text")
     def test_rejects_unapproved_brand_domains_and_emails(self, mocked):
