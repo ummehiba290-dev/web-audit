@@ -244,7 +244,7 @@ def process_inbound_replies(commander: EmailCommander, crm_data: dict) -> Dict[s
             # A confirmed permanent 5xx DSN from the authenticated mailbox can
             # suppress even when the SMTP attempt was not persisted after send.
             hard_bounce = item.get("hard_bounce") is True
-            if matching_attempt or (hard_bounce and recipient and "@" in recipient and not any(ch in recipient for ch in "\\r\\n <>")):
+            if matching_attempt or (hard_bounce and recipient and "@" in recipient and not any(ch in recipient for ch in "\r\n <>")):
                 suppression = crm_data.setdefault("suppression_list", [])
                 if recipient not in {str(value).lower() for value in suppression}:
                     suppression.append(recipient)
