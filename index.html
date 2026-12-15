@@ -306,6 +306,58 @@
       };
     }
 
+    async function runInstantDiagnostic(url) {
+      const fallback = document.getElementById('auditFallbackMessage');
+      let card = document.getElementById('instantDiagnosticCard');
+      if (!card) {
+        card = document.createElement('div');
+        card.id = 'instantDiagnosticCard';
+        card.className = 'max-w-3xl mx-auto mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2';
+        fallback.insertAdjacentElement('afterend', card);
+      }
+      const parsed = new URL(url);
+      const checks = [
+        { label: 'HTTPS', value: parsed.protocol === 'https:' ? 'HTTPS URL' : 'HTTP URL', state: parsed.protocol === 'https:' ? 'pass' : 'fail' },
+        { label: 'TTFB', value: 'Checking…', state: 'pending' },
+        { label: 'Page title', value: 'Checking…', state: 'pending' },
+        { label: 'Meta description', value: 'Checking…', state: 'pending' },
+        { label: 'Schema / JSON-LD', value: 'Checking…', state: 'pending' }
+      ];
+      const paint = () => {
+        card.replaceChildren();
+        checks.forEach(check => {
+          const item = document.createElement('div');
+          item.className = 'rounded-xl border p-3 text-sm ' + (check.state === 'pass' ? 'border-emerald-500 bg-emerald-500/10 text-emerald-300' : check.state === 'fail' ? 'border-red-500 bg-red-500/10 text-red-300' : 'border-amber-500 bg-amber-500/10 text-amber-200');
+          const label = document.createElement('div'); label.className = 'text-xs opacity-80'; label.textContent = check.label;
+          const value = document.createElement('div'); value.className = 'font-bold mt-1 break-words'; value.textContent = check.value;
+          item.append(label, value); card.appendChild(item);
+        });
+      };
+      paint();
+      const started = performance.now();
+      try {
+        const response = await fetch(url, { method: 'GET', mode: 'cors', credentials: 'omit', redirect: 'follow', signal: AbortSignal.timeout(4500), headers: { 'Accept': 'text/html' } });
+        const elapsed = Math.round(performance.now() - started);
+        checks[1] = { label: 'TTFB', value: elapsed + ' ms (browser request)', state: elapsed < 800 ? 'pass' : 'fail' };
+        if (!response.ok) throw new Error('Target returned HTTP ' + response.status);
+        const html = await response.text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const title = (doc.querySelector('title')?.textContent || '').trim();
+        const description = (doc.querySelector('meta[name="description"]')?.content || '').trim();
+        const schema = doc.querySelector('script[type="application/ld+json"]') !== null;
+        checks[2] = { label: 'Page title', value: title ? 'Present' : 'Missing', state: title ? 'pass' : 'fail' };
+        checks[3] = { label: 'Meta description', value: description ? 'Present' : 'Missing', state: description ? 'pass' : 'fail' };
+        checks[4] = { label: 'Schema / JSON-LD', value: schema ? 'Present' : 'Missing', state: schema ? 'pass' : 'fail' };
+      } catch (error) {
+        checks[1] = { label: 'TTFB', value: 'Unavailable (CORS / network)', state: 'pending' };
+        checks[2] = { label: 'Page title', value: 'Unavailable (CORS / network)', state: 'pending' };
+        checks[3] = { label: 'Meta description', value: 'Unavailable (CORS / network)', state: 'pending' };
+        checks[4] = { label: 'Schema / JSON-LD', value: 'Unavailable (CORS / network)', state: 'pending' };
+      }
+      paint();
+      return checks;
+    }
+
     async function runWebsiteAudit(rawUrl) {
       const url = cleanDomainName(rawUrl);
       const fallbackMessage = document.getElementById('auditFallbackMessage');
@@ -318,6 +370,7 @@
       fallbackMessage.classList.add('hidden');
       fallbackMessage.textContent = '';
       domainInput.value = url;
+      runInstantDiagnostic(url); // paint HTTPS immediately; enrich other checks when CORS permits.
       resultsDashboard.classList.add('hidden');
       loadingBox.classList.remove('hidden');
       loadingStatus.textContent = 'Requesting a real mobile measurement from Google PageSpeed Insights...';
@@ -397,7 +450,8 @@
     window.submitCheckoutForm = async function(e) {
       e.preventDefault();
       const status = document.getElementById('checkoutStatus');
-      const button = this.querySelector('button[type="submit"]');
+      const checkoutForm = document.getElementById('checkoutForm');
+      const button = checkoutForm.querySelector('button[type="submit"]');
       const targetUrl = cleanDomainName(document.getElementById('modalDomain').value);
       const email = document.getElementById('modalEmail').value.trim();
       if (!targetUrl) { status.textContent = 'Please enter a valid public website URL.'; return; }
