@@ -294,3 +294,21 @@ test('NOWPayments upstream failure is returned with provider status and response
     Object.assign(process.env, oldEnv);
   }
 });
+
+
+test('safe preflight validates $199/$499 packages and never creates orders or invoices', async () => {
+  const oldFetch = global.fetch; const oldEnv = { ...process.env }; const calls = [];
+  Object.assign(process.env, { SUPABASE_URL: 'https://project.supabase.co/rest/v1/', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role', ENABLE_LIVE_CHECKOUT: 'false', FULFILLMENT_WORKER_READY: 'false' });
+  global.fetch = async (url, options={}) => { calls.push({url:String(url),options}); return {ok:true,status:200,async text(){return 'true';}}; };
+  try {
+    for (const [pkg,amount] of [['CORE_AUDIT_FIX',199],['GROWTH_SUITE',499]]) {
+      const res=response(); await handler({method:'POST',headers:{},body:{action:'preflight',package:pkg}},res);
+      assert.equal(res.statusCode,200); assert.equal(res.payload.package.valid,true); assert.equal(res.payload.package.amount_usd,amount);
+      assert.equal(res.payload.chargeable,false); assert.equal(res.payload.order_created,false); assert.equal(res.payload.nowpayments_called,false);
+      assert.equal(res.payload.supabase.consume_checkout_rate_limit,true);
+    }
+    assert.equal(calls.length,2);
+    assert.ok(calls.every(x=>x.url==='https://project.supabase.co/rest/v1/rpc/consume_checkout_rate_limit'));
+    assert.ok(!calls.some(x=>x.url.includes('client_orders') || x.url.includes('nowpayments')));
+  } finally { global.fetch=oldFetch; for(const k of Object.keys(process.env)) if(!(k in oldEnv)) delete process.env[k]; Object.assign(process.env,oldEnv); }
+});
