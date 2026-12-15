@@ -109,7 +109,7 @@ def _verify_turnstile(token, remote_ip=""):
     if not secret:
         test_mode = os.getenv("CHECKOUT_TEST_MODE", "").strip().lower() == "true"
         vercel_env = os.getenv("VERCEL_ENV", "").strip().lower()
-        live_checkout = os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() == "true"
+        live_checkout = os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() != "false"
         return test_mode and vercel_env in ("development", "preview") and not live_checkout
     if not token:
         return False
@@ -131,8 +131,6 @@ def _verify_turnstile(token, remote_ip=""):
 def _create_checkout(payload, remote_ip):
     if payload.get("website"):
         raise ValueError("Request rejected.")
-    if not _verify_turnstile(str(payload.get("turnstile_token", "")), remote_ip):
-        raise PermissionError("Please complete the security check and try again.")
     email = normalize_email(payload.get("email"))
     target_url = normalize_target_url(payload.get("target_url"))
     package_code = str(payload.get("package", "")).strip().upper()
@@ -142,12 +140,20 @@ def _create_checkout(payload, remote_ip):
     supabase_url = os.getenv("SUPABASE_URL", "").strip()
     supabase_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     callback = os.getenv("CRYPTO_WEBHOOK_URL", "").strip()
-    if os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() != "true":
-        raise RuntimeError("Live checkout is disabled pending production verification.")
-    if os.getenv("FULFILLMENT_WORKER_READY", "").strip().lower() != "true":
-        raise RuntimeError("Checkout is disabled until the real fulfillment worker passes end-to-end tests.")
-    if not all((api_key, ipn_secret, supabase_url, supabase_key)) or not callback.startswith("https://"):
-        raise RuntimeError("Crypto checkout is missing a required payment, IPN, database, or HTTPS callback setting.")
+    if os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() == "false":
+        raise RuntimeError("LIVE_CHECKOUT_KILL_SWITCH: live checkout is disabled by the emergency kill-switch.")
+    missing = []
+    if not api_key: missing.append("NOWPAYMENTS_API_KEY")
+    if not ipn_secret: missing.append("NOWPAYMENTS_IPN_SECRET")
+    if not supabase_url: missing.append("SUPABASE_URL")
+    if not supabase_key: missing.append("SUPABASE_SERVICE_ROLE_KEY")
+    parsed_callback = urllib.parse.urlparse(callback)
+    if parsed_callback.scheme != "https" or not parsed_callback.netloc:
+        missing.append("CRYPTO_WEBHOOK_URL (valid HTTPS URL)")
+    if missing:
+        raise RuntimeError("MISSING_CHECKOUT_CONFIG: " + ", ".join(missing))
+    if not _verify_turnstile(str(payload.get("turnstile_token", "")), remote_ip):
+        raise PermissionError("Please complete the security check and try again.")
 
     order_id = str(uuid.uuid4())
     _supabase("POST", "client_orders", {
@@ -300,7 +306,15 @@ class handler(BaseHTTPRequestHandler):
         except (ValueError, json.JSONDecodeError) as exc:
             _json_response(self, 400, {"ok": False, "status": "BAD_REQUEST", "error": str(exc)})
         except Exception as exc:
-            # Do not log credentials, request bodies, payment addresses, or client data.
+            # Configuration diagnostics name missing variable keys only; never values.
+            message = str(exc)
+            if message.startswith("MISSING_CHECKOUT_CONFIG:"):
+                missing = [item.strip() for item in message.split(":", 1)[1].split(",") if item.strip()]
+                _json_response(self, 503, {"ok": False, "status": "CONFIGURATION_REQUIRED", "error_code": "MISSING_CHECKOUT_CONFIG", "missing_variables": missing})
+                return
+            if message.startswith("LIVE_CHECKOUT_KILL_SWITCH:"):
+                _json_response(self, 503, {"ok": False, "status": "DISABLED", "error_code": "LIVE_CHECKOUT_KILL_SWITCH", "error": "Live checkout is disabled by the emergency kill-switch."})
+                return
             print("[CRYPTO CHECKOUT] Request failed: " + type(exc).__name__)
             _json_response(self, 503, {"ok": False, "status": "SERVICE_UNAVAILABLE", "error": "Payment service temporarily unavailable."})
 

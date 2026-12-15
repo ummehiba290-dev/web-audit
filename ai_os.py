@@ -1,5 +1,6 @@
 import os
 import re
+import json
 import hashlib
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional
@@ -190,7 +191,7 @@ def queue_has_eligible_compliant_candidate(
 
 
 def process_inbound_replies(commander: EmailCommander, crm_data: dict) -> Dict[str, Any]:
-    raw_replies = commander.fetch_inbound_replies()
+    raw_replies = sorted(commander.fetch_inbound_replies(), key=lambda item: not bool(item.get("is_bounce")))
     processed_ids = set(crm_data.setdefault("processed_reply_ids", []))
     leads_by_email = {lead.get("email", "").lower(): lead for lead in crm_data.get("leads", [])}
     processed_count = 0
@@ -240,9 +241,10 @@ def process_inbound_replies(commander: EmailCommander, crm_data: dict) -> Dict[s
                             continue
                     matching_attempt = attempt
                     break
-            # Ignore legacy daemons and unrelated DSNs: a bounce must correlate
-            # to this sender's own campaign Message-ID and a SENT attempt <24h old.
-            if matching_attempt:
+            # A confirmed permanent 5xx DSN from the authenticated mailbox can
+            # suppress even when the SMTP attempt was not persisted after send.
+            hard_bounce = item.get("hard_bounce") is True
+            if matching_attempt or (hard_bounce and recipient and "@" in recipient and not any(ch in recipient for ch in "\r\n <>")):
                 suppression = crm_data.setdefault("suppression_list", [])
                 if recipient not in {str(value).lower() for value in suppression}:
                     suppression.append(recipient)
@@ -250,13 +252,16 @@ def process_inbound_replies(commander: EmailCommander, crm_data: dict) -> Dict[s
                 if bounced_lead:
                     bounced_lead["status"] = "BOUNCED"
                     bounced_lead["last_updated"] = now.isoformat()
-                matching_attempt["status"] = "BOUNCED"
-                matching_attempt["bounced_at"] = now.isoformat()
-                matching_attempt["bounce_original_message_id"] = original_message_id
-                matching_attempt["bounce_received_at"] = received_at.isoformat() if received_raw else now.isoformat()
+                if matching_attempt:
+                    matching_attempt["status"] = "BOUNCED"
+                    matching_attempt["bounced_at"] = now.isoformat()
+                    matching_attempt["bounce_original_message_id"] = original_message_id
+                    matching_attempt["bounce_received_at"] = received_at.isoformat() if received_raw else now.isoformat()
+                else:
+                    crm_data.setdefault("unmatched_hard_bounces", []).append({"email": recipient, "bounced_at": now.isoformat(), "bounce_type": "PERMANENT_DSN_5XX"})
                 bounce_count += 1
             else:
-                print("[BOUNCE IGNORED] DSN did not match a recent sent campaign Message-ID.")
+                print("[BOUNCE IGNORED] DSN not verified as permanent and did not match a recent campaign Message-ID.")
             processed_ids.add(stable_id)
             continue
 
@@ -474,6 +479,10 @@ def recover_untouched_held_crm_prospects(crm_state: dict, prospect_pool: list) -
     return pool, recovered
 
 
+def _log_requalification_summary(transition_counts: dict) -> None:
+    print("[CRM REQUALIFICATION SUMMARY] " + json.dumps(transition_counts, sort_keys=True))
+
+
 def run_agency_cycle() -> Dict[str, Any]:
     cycle_started_at = datetime.now(timezone.utc).isoformat()
     supervisor_events = []
@@ -494,7 +503,12 @@ def run_agency_cycle() -> Dict[str, Any]:
         raise RuntimeError("Gmail SMTP/IMAP preflight failed; live outreach blocked before any email dispatch.")
     else:
         recovery.observe("Closer", "HEALTHY", "Gmail SMTP/IMAP authentication verified")
+    suppression = crm_state.setdefault("suppression_list", [])
+    if "press@roofingcontractors.org" not in {str(x).strip().lower() for x in suppression}:
+        suppression.append("press@roofingcontractors.org")
     inbound_stats = process_inbound_replies(commander, crm_state)
+    # Commit bounce suppressions before any subsequent outbound SMTP action.
+    guard.save_crm_state(crm_state)
     followup_stats = dispatch_due_followups(commander, crm_state, max_sends=CYCLE_SEND_CAP)
     print(f"[*] Inbound replies: {inbound_stats['replies_processed']} | Duplicates skipped: {inbound_stats['duplicates_skipped']}")
 
@@ -1031,7 +1045,7 @@ def run_agency_cycle() -> Dict[str, Any]:
             transition_counts["remained_held"] += 1
         else:
             transition_counts["excluded_or_suppressed"] += 1
-    print("[CRM REQUALIFICATION SUMMARY] " + json.dumps(transition_counts, sort_keys=True))
+    _log_requalification_summary(transition_counts)
 
     cycle_details = {
         "recent_outreach": sent_this_cycle,

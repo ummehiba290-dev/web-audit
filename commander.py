@@ -136,6 +136,7 @@ class EmailCommander:
         footer_markers = (
             "this is an advertisement from ummehiba enterprises.",
             "this is a business solicitation/advertisement.",
+            "this email is a business solicitation/advertisement.",
             "business mailing address:",
             "business postal address:",
             "to stop receiving marketing emails",
@@ -155,6 +156,11 @@ class EmailCommander:
         body_text = body_text + canonical_footer
 
         if body_html:
+            html_clean = re.sub(
+                r"(?is)<p\\b[^>]*>.*?(?:business solicitation/advertisement|advertisement from ummehiba enterprises).*?</p>",
+                "",
+                body_html,
+            )
             html_clean = re.sub(
                 r"(?is)<hr\s*/?>\s*<p>.*?(?:reply\s+stop|unsubscribe).*?</p>",
                 "",
@@ -267,6 +273,10 @@ class EmailCommander:
                         or "undeliver" in subject.casefold()
                     )
                     bounced_recipient = _extract_bounced_recipient(msg, body) if is_bounce else ""
+                    permanent_dsn = bool(is_bounce and re.search(
+                        r"(?:\b5\d\d\b|\b5\.\d\.\d\b|NoSuchUser|Address not found|user unknown|recipient address rejected)",
+                        subject + "\n" + body, re.I,
+                    ))
                     original_message_id = ""
                     if is_bounce:
                         original_message_id = str(
@@ -302,6 +312,7 @@ class EmailCommander:
                         "body": body,
                         "uid": uid.decode(),
                         "is_bounce": is_bounce,
+                        "hard_bounce": permanent_dsn,
                         "bounced_recipient": bounced_recipient,
                         "original_message_id": original_message_id,
                         "received_at": received_at,
