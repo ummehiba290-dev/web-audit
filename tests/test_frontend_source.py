@@ -8,7 +8,7 @@ class FrontendSourceTests(unittest.TestCase):
         self.assertIn(r"/[\s\u0000-\u001f\u007f]/", html)
         self.assertIn(r"/^https?:\/\//i", html)
         self.assertIn(r"/\.$/", html)
-        self.assertIn(r"/\d{1,3}/", html)
+        self.assertIn(r"\d{1,3}\.", html)
         self.assertNotIn(r"\\s", html)
         self.assertNotIn(r"\\/", html)
 
