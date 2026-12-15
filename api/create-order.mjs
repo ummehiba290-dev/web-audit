@@ -155,7 +155,7 @@ export default async function handler(req, res) {
       const readiness = {
         nowpayments_api_key: Boolean(String(process.env.NOWPAYMENTS_API_KEY || '').trim()),
         nowpayments_ipn_secret: Boolean(String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim()),
-        crypto_webhook_url: /^https:\/\//i.test(String(process.env.CRYPTO_WEBHOOK_URL || process.env.CRYPTOWEBHOOK_URL || '').trim()),
+        crypto_webhook_url: /^https:\/\//i.test(String(process.env.CRYPTOWEBHOOK_URL || process.env.CRYPTO_WEBHOOK_URL || 'https://web-audit-pi.vercel.app/api/payment-webhook').trim()),
         supabase_url: Boolean(normalizeSupabaseBase(process.env.SUPABASE_URL)),
         supabase_service_role_key: Boolean(String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()),
       };
@@ -186,7 +186,7 @@ export default async function handler(req, res) {
 
     const apiKey = String(process.env.NOWPAYMENTS_API_KEY || '').trim();
     const ipnSecret = String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim();
-    const callback = String(process.env.CRYPTOWEBHOOK_URL || process.env.CRYPTO_WEBHOOK_URL || '').trim();
+    const callback = String(process.env.CRYPTOWEBHOOK_URL || process.env.CRYPTO_WEBHOOK_URL || 'https://web-audit-pi.vercel.app/api/payment-webhook').trim();
     const supabaseUrl = normalizeSupabaseBase(process.env.SUPABASE_URL);
     const supabaseKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
     let callbackValid = false;
