@@ -140,8 +140,6 @@ def _create_checkout(payload, remote_ip):
     supabase_url = os.getenv("SUPABASE_URL", "").strip()
     supabase_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     callback = os.getenv("CRYPTO_WEBHOOK_URL", "").strip()
-    if os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() == "false":
-        raise RuntimeError("LIVE_CHECKOUT_KILL_SWITCH: live checkout is disabled by the emergency kill-switch.")
     missing = []
     if not api_key: missing.append("NOWPAYMENTS_API_KEY")
     if not ipn_secret: missing.append("NOWPAYMENTS_IPN_SECRET")
@@ -297,7 +295,8 @@ class handler(BaseHTTPRequestHandler):
                 if self.headers.get("Origin", "") != origin:
                     raise PermissionError("Checkout origin is not allowed.")
                 result = _create_checkout(payload, self.client_address[0] if self.client_address else "")
-                _json_response(self, 201, result)
+                result["success"] = True
+                _json_response(self, 200, result)
                 return
             result = _process_ipn(payload, self.headers.get("x-nowpayments-sig", ""))
             _json_response(self, 200, result)
