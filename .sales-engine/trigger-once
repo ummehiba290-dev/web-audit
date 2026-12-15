@@ -1,2 +1,2 @@
-One-time authorized production Sales Engine verification after strict Gemini JSON preflight fix (2026-12-15).
-Exactly one cycle. Existing compliance, first-party US evidence, same-domain DNS MX, corporate SMB classification, sender, postal, suppression, ramp, and 2-per-cycle cap remain mandatory. Never retry uncertain SMTP sends.
+One-time authorized production Sales Engine verification after suppression-set initialization fix (2026-12-15).
+Exactly one final guarded cycle. Keep all compliance, official-site US evidence, custom-domain DNS MX, corporate SMB, sender, postal, suppression, ramp, and 2-per-cycle cap checks. No retry of uncertain SMTP sends.
