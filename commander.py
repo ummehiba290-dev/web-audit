@@ -55,6 +55,8 @@ class EmailCommander:
         self.user = user or os.getenv("GMAIL_USER", "").strip()
         self.password = password or os.getenv("GMAIL_APP_PASSWORD", "")
         self.last_message_id = ""
+        self.last_smtp_status = None
+        self.last_message_id_hash = ""
         self._last_live_send_at = None
 
         # Strict Boolean Check: Preserve explicit False
@@ -183,12 +185,27 @@ class EmailCommander:
                     print(f"[EMAIL PACING] Waiting {remaining:.1f}s before the next live SMTP send.")
                     time.sleep(remaining)
 
+            smtp_proof = {"status": None}
             with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15) as server:
                 server.login(self.user, self.password)
-                server.send_message(msg)
+                original_data = server.data
+                def _capture_smtp_data(*args, **kwargs):
+                    result = original_data(*args, **kwargs)
+                    if isinstance(result, tuple) and result:
+                        smtp_proof["status"] = int(result[0])
+                    return result
+                server.data = _capture_smtp_data
+                refused = server.send_message(msg)
+            message_id = str(msg["Message-ID"])
+            message_id_hash = hashlib.sha256(message_id.encode("utf-8")).hexdigest()[:16]
+            if refused or smtp_proof["status"] != 250:
+                print("[SMTP DISPATCH ERROR] SMTP did not confirm acceptance (status unavailable or non-250); recipient details are redacted.")
+                return False
             self._last_live_send_at = time.monotonic()
-            self.last_message_id = str(msg["Message-ID"])
-            print("[LIVE EMAIL SENT] SMTP accepted the message; recipient details are redacted.")
+            self.last_message_id = message_id
+            self.last_smtp_status = smtp_proof["status"]
+            self.last_message_id_hash = message_id_hash
+            print(f"[LIVE EMAIL SENT] SMTP accepted message (status=250; message_id_sha256={message_id_hash}); recipient details are redacted.")
             return True
         except Exception as e:
             print(f"[SMTP DISPATCH ERROR] Delivery failed ({type(e).__name__}); recipient and server details are redacted.")
