@@ -1,4 +1,4 @@
-One-time Step 2 sandbox fulfillment verification marker, 2026-12-15.
+One-time Step 2 sandbox fulfillment verification retry after isolating offline unit tests from live service credentials.
 Target: https://ummehiba290-dev.github.io/web-audit/
 Recipient: ummehiba290@gmail.com
-Scope: exactly one fresh SANDBOX-TEST order; create and validate the five-file non-executable bundle; require DELIVERED read-back before deleting only historical SANDBOX-TEST-* FAILED_REVIEW rows with delivery_error_code=sandbox_script_incomplete. No NOWPayments invoice and no production queue processing.
+Scope: exactly one fresh SANDBOX-TEST order; validate five-file non-executable ZIP; require DELIVERED read-back before deleting only matching historical SANDBOX-TEST-* FAILED_REVIEW / sandbox_script_incomplete rows. No NOWPayments invoice or production queue processing.
