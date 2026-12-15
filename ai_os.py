@@ -5,7 +5,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional
 
 from crypto_guard import CryptoGuard
-from scraper import discover_verified_leads, discover_osm_b2b_leads, extract_actual_domain, get_serpapi_account_info, LAST_DISCOVERY_HOLD_REASONS
+from scraper import discover_verified_leads, discover_osm_b2b_leads, extract_actual_domain, get_serpapi_account_info, LAST_DISCOVERY_HOLD_REASONS, refresh_us_prospect_evidence
 from researcher import audit_website
 from strategist import generate_pitch, generate_deal_closer_reply
 from commander import EmailCommander
@@ -521,14 +521,38 @@ def run_agency_cycle() -> Dict[str, Any]:
             new_platform_opportunities.append(opportunity)
     crm_state["platform_opportunities"] = platform_opportunities[-1000:]
 
-    existing_emails = {str(l.get("email", "")).strip().lower() for l in crm_state.get("leads", [])}
-    existing_domains = {str(l.get("domain", "")).strip().lower() for l in crm_state.get("leads", []) if l.get("domain")}
-    # Keep discovered but not-yet-contacted records in the encrypted CRM. Audit
-    # runs must not discard the email/contact details after counting a domain.
+    # Recover legacy HELD CRM rows into the requalification queue, but never
+    # recycle anything with a prior pitch, send attempt, or suppression.
+    # Keep discovered but not-yet-contacted records in the encrypted CRM.
     prospect_pool = crm_state.setdefault("prospect_pool", [])
     if not isinstance(prospect_pool, list):
         prospect_pool = []
         crm_state["prospect_pool"] = prospect_pool
+    outreach_attempts = crm_state.setdefault("outreach_attempts", [])
+    attempted_email_set = {str(item.get("email", "")).strip().lower() for item in outreach_attempts if isinstance(item, dict) and item.get("email")}
+    attempted_domain_set = {str(item.get("domain", "")).strip().lower() for item in outreach_attempts if isinstance(item, dict) and item.get("domain")}
+    suppressed = {str(x).strip().lower() for x in crm_state.get("suppression_list", [])}
+    recovered_held = []
+    retained_crm_leads = []
+    for prior in crm_state.get("leads", []):
+        if not isinstance(prior, dict):
+            retained_crm_leads.append(prior)
+            continue
+        status = str(prior.get("status", "")).strip().upper()
+        email_addr = str(prior.get("email", "")).strip().lower()
+        domain = str(prior.get("domain", "")).strip().lower()
+        is_held = status in {"HELD", "LEAD_HELD", "HELD_COMPLIANCE"}
+        untouched = not prior.get("pitched_at") and email_addr not in attempted_email_set and domain not in attempted_domain_set and email_addr not in suppressed
+        if is_held and untouched and email_addr and domain:
+            recovered_held.append(prior)
+        else:
+            retained_crm_leads.append(prior)
+    if recovered_held:
+        crm_state["leads"] = retained_crm_leads
+        prospect_pool.extend(recovered_held)
+        print(f"[CRM REQUALIFICATION] Recovered {len(recovered_held)} untouched HELD prospect(s) for fresh official-site review.")
+    existing_emails = {str(l.get("email", "")).strip().lower() for l in crm_state.get("leads", [])}
+    existing_domains = {str(l.get("domain", "")).strip().lower() for l in crm_state.get("leads", []) if l.get("domain")}
 
     # Archive only explicitly identified legacy non-US held records. Unknown country
     # evidence is never inferred from a TLD and is left untouched for manual review.
@@ -559,7 +583,6 @@ def run_agency_cycle() -> Dict[str, Any]:
         print(f"[CRM CLEANUP] Archived {len(archived_non_us)} explicitly non-US HELD_COMPLIANCE prospect(s); unknown-country records retained.")
     # Persist an attempt ledger before SMTP dispatch: a crash after send must not
     # cause the same prospect to receive another first-contact email next cycle.
-    outreach_attempts = crm_state.setdefault("outreach_attempts", [])
     attempted_emails = {
         str(item.get("email", "")).strip().lower()
         for item in outreach_attempts
@@ -570,7 +593,6 @@ def run_agency_cycle() -> Dict[str, Any]:
         for item in outreach_attempts
         if isinstance(item, dict) and item.get("domain")
     }
-    suppressed = {str(x).strip().lower() for x in crm_state.get("suppression_list", [])}
     query_override = os.getenv("LEAD_SEARCH_QUERIES", "").strip()
     queries = ""
     if run_lead_search:
@@ -755,6 +777,14 @@ def run_agency_cycle() -> Dict[str, Any]:
             print(f"[CYCLE CAP] Safe send cap reached ({cycle_cap}); remaining candidates stay queued.")
             break
         prospects_reviewed_this_cycle += 1
+        lead_status = str(lead.get("status", "")).strip().upper()
+        if lead_status in {"HELD", "LEAD_HELD", "HELD_COMPLIANCE"} or (
+            str(lead.get("country_code", "")).upper() == "US"
+            and str(lead.get("subscriber_type", "")).casefold() != "corporate"
+        ):
+            refreshed = refresh_us_prospect_evidence(lead)
+            if refreshed.get("country_verified") or refreshed.get("subscriber_verified"):
+                print("[CRM REQUALIFICATION] First-party US evidence refreshed; compliance gates will be re-run.")
         compliant, compliance_reason = check_outreach_compliance(lead)
         checked_at = datetime.now(timezone.utc).isoformat()
         country_evidence = lead.get("country_evidence") if isinstance(lead.get("country_evidence"), dict) else {}
@@ -962,7 +992,7 @@ def run_agency_cycle() -> Dict[str, Any]:
         "emails_sent_count": pitched_this_cycle,
         "bounces_count": inbound_stats.get("bounces_processed", 0),
         "hold_reason_counts": {**LAST_DISCOVERY_HOLD_REASONS, **compliance_skip_reasons},
-        "discovered_this_run": len(newly_discovered_domains) + int(LAST_DISCOVERY_HOLD_REASONS.get("no_official_email", 0) or 0) + int(LAST_DISCOVERY_HOLD_REASONS.get("mx_missing", 0) or 0),
+        "discovered_this_run": len(newly_discovered_domains),
         "run_url": (
             f"{os.getenv('GITHUB_SERVER_URL', 'https://github.com')}/"
             f"{os.getenv('GITHUB_REPOSITORY', 'ummehiba290-dev/web-audit')}/actions/runs/{os.getenv('GITHUB_RUN_ID', '')}"
@@ -970,7 +1000,7 @@ def run_agency_cycle() -> Dict[str, Any]:
         )
     }
     send_cycle_telemetry(public_metrics, cycle_details)
-    print(f"[*] Cycle complete | discovered: {len(leads_discovered)} | real sends: {pitched_this_cycle}")
+    print(f"[*] Cycle complete | newly discovered: {len(newly_discovered_domains)} | real sends: {pitched_this_cycle}")
     return public_metrics
 
 
