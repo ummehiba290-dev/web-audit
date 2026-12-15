@@ -123,12 +123,13 @@ def _sales_engine_run_row(metrics: Dict[str, Any], details: Dict[str, Any]) -> d
     )
     mx_verified = max(0, int(details.get("mx_verified_count", 0) or 0))
     mx_failed = max(0, int(details.get("mx_failed_count", max(0, discovered - mx_verified)) or 0))
-    crm_records = details.get("crm_prospect_snapshot", [])
+    crm_records = details.get("crm_prospect_snapshot")
+    has_crm_snapshot = isinstance(crm_records, list)
     held_records = [
         item for item in crm_records
         if isinstance(item, dict) and str(item.get("status", "")).upper() in {"HELD", "LEAD_HELD", "HELD_COMPLIANCE"}
-    ] if isinstance(crm_records, list) else []
-    held = len(held_records) if isinstance(crm_records, list) else max(0, int(details.get("held_count", 0) or 0))
+    ] if has_crm_snapshot else []
+    held = len(held_records) if has_crm_snapshot else max(0, int(details.get("held_count", 0) or 0))
     reason_counts = {}
     for item in held_records:
         reason = str(item.get("eligibility_reason") or item.get("outreach_readiness_reason") or "held_reason_unclassified")
@@ -152,7 +153,7 @@ def _sales_engine_run_row(metrics: Dict[str, Any], details: Dict[str, Any]) -> d
         "mx_failed_count": mx_failed,
         "emails_sent_count": sent,
         "bounces_count": max(0, int(details.get("bounces_count", 0) or 0)),
-        "hold_reason_counts": reason_counts if isinstance(crm_records, list) else _hold_reason_counts(details.get("hold_reason_counts", details.get("compliance_skip_reasons", {})),),
+        "hold_reason_counts": reason_counts if has_crm_snapshot else _hold_reason_counts(details.get("hold_reason_counts", details.get("compliance_skip_reasons", {})),),
     }
 
 
