@@ -569,6 +569,7 @@ def run_agency_cycle() -> Dict[str, Any]:
         print(f"[CRM REQUALIFICATION] Recovered {recovered_held_count} untouched HELD prospect(s) for fresh official-site review.")
     existing_emails = {str(l.get("email", "")).strip().lower() for l in crm_state.get("leads", [])}
     existing_domains = {str(l.get("domain", "")).strip().lower() for l in crm_state.get("leads", []) if l.get("domain")}
+    suppressed = {str(x).strip().lower() for x in crm_state.get("suppression_list", [])}
 
     # Archive only explicitly identified legacy non-US held records. Unknown country
     # evidence is never inferred from a TLD and is left untouched for manual review.
