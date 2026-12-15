@@ -1,1 +1,2 @@
-One-time Step 2 verification marker. Execute exactly one guarded Sales Engine cycle; all compliance, MX, sender identity, postal address, suppression, ramp and send-cap checks remain mandatory.
+One-time authorized production Sales Engine verification after held-prospect requalification merge (2026-12-15).
+Run exactly once. Preserve all existing compliance, MX, sender identity, postal address, suppression, ramp and dispatch-cap checks. No retries of uncertain SMTP sends.
