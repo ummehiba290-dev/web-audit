@@ -1,5 +1,25 @@
 """Fail-closed country and sender-identity checks for commercial outreach."""
 import os
+import re
+
+BLOCKED_ROLE_PREFIXES = ("press", "media", "pr", "news", "noreply", "no-reply", "donotreply", "abuse", "postmaster", "webmaster", "privacy", "legal", "dmca", "jobs", "careers", "hr", "billing")
+EXCLUDED_NONCOMMERCIAL_TLDS = {"org", "gov", "edu", "mil"}
+EXCLUDED_TRADE_DOMAIN_TOKENS = ("association", "federation", "institute", "council", "alliance", "tradegroup", "contractors.org")
+
+
+def _commercial_smb_contact_allowed(lead: dict) -> tuple[bool, str]:
+    domain = str(lead.get("domain") or lead.get("website") or lead.get("source_url") or "").strip().lower()
+    domain = re.sub(r"^https?://", "", domain).split("/", 1)[0].removeprefix("www.").rstrip(".")
+    if domain and domain.rsplit(".", 1)[-1] in EXCLUDED_NONCOMMERCIAL_TLDS:
+        return False, "non-commercial or institutional domain suffix is excluded"
+    if domain and any(token in domain for token in EXCLUDED_TRADE_DOMAIN_TOKENS):
+        return False, "trade association or non-SMB domain is excluded"
+    address = str(lead.get("email") or "").strip().lower()
+    local = address.split("@", 1)[0].split("+", 1)[0] if "@" in address else ""
+    normalized = re.sub(r"[._-]+", "", local)
+    if normalized and any(normalized.startswith(re.sub(r"[._-]+", "", prefix)) for prefix in BLOCKED_ROLE_PREFIXES):
+        return False, "non-buyer or high-bounce mailbox role is excluded"
+    return True, "commercial SMB contact policy passed"
 
 
 def normalise_country(value: str) -> str:
@@ -144,6 +164,9 @@ def _has_consent_evidence(lead: dict) -> bool:
 
 def check_outreach_compliance(lead: dict) -> tuple[bool, str]:
     """Only permit explicitly approved countries with conservative country-specific gates."""
+    allowed, reason = _commercial_smb_contact_allowed(lead)
+    if not allowed:
+        return False, reason
     # OSM country_code is authoritative only with explicit verified provenance.
     # Never infer verification from a ccTLD, email domain, or bare ISO code.
     country = _verified_osm_country(lead)
