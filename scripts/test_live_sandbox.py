@@ -44,6 +44,7 @@ sys.path.insert(0, str(REPO_ROOT))
 _ACTIVE_ORDER_ID = None
 
 from fulfillment.worker import pagespeed_scan, build_optimization_zip
+from supabase_url import normalize_supabase_base
 
 TARGET_URL = "https://ummehiba290-dev.github.io/web-audit/"
 RECIPIENT = "ummehiba290@gmail.com"
@@ -65,9 +66,7 @@ def required_env(name: str) -> str:
 
 
 def supabase_request(method: str, path: str, payload=None):
-    base = required_env("SUPABASE_URL").strip().rstrip("/")
-    while base.lower().endswith("/rest/v1"):
-        base = base[:-8].rstrip("/")
+    base = normalize_supabase_base(required_env("SUPABASE_URL"))
     key = required_env("SUPABASE_SERVICE_ROLE_KEY")
     data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
     headers = {
