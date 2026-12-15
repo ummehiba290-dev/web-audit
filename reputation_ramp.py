@@ -1,10 +1,9 @@
 """Conservative, evidence-based daily email caps for the agency sender.
 
-The policy uses rolling 30-day SMTP outcomes already recorded in the encrypted CRM.
-It never raises volume on the basis of calendar time alone. Gmail Postmaster/complaint
-telemetry is not currently integrated, so this module uses conservative staged caps and a hard
-ceiling of 24 first-contact attempts per rolling 24 hours; the ceiling is reached only after
-500 recent successful sends with low observed bounce and opt-out rates.
+The active operating cap is 24 attempts per rolling 24 hours from the first run.
+The sender pauses only when attributable campaign bounces or verified provider spam
+complaints exceed the configured safety thresholds. Provider feedback-loop integration
+is required for automatic complaint detection.
 """
 from datetime import datetime, timezone, timedelta
 
@@ -107,7 +106,12 @@ def evaluate_email_ramp(outreach_attempts, leads, now=None):
         if attempted_at and cutoff <= attempted_at <= now.astimezone(timezone.utc):
             recent.append(item)
 
-    sent = [item for item in recent if item.get("status") == "SENT" or _is_verified_campaign_bounce(item, now)]
+    sent = [
+        item for item in recent
+        if item.get("status") == "SENT"
+        or _is_verified_campaign_bounce(item, now)
+        or _is_verified_spam_complaint(item, now)
+    ]
     bounced = sum(1 for item in sent if _is_verified_campaign_bounce(item, now))
     complaints = sum(1 for item in recent if _is_verified_spam_complaint(item, now))
     opted_out = sum(
