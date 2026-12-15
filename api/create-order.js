@@ -1,0 +1,205 @@
+'use strict';
+
+// Vercel Node.js serverless function for USDT-BEP20 invoice creation.
+// All responses, including failures and preflight, carry CORS headers.
+const ALLOWED_PACKAGES = Object.freeze({
+  CORE_AUDIT_FIX: 199,
+  GROWTH_SUITE: 499,
+});
+const PAYMENT_CURRENCY = 'usdtbsc';
+const MAX_BODY_BYTES = 16000;
+
+function cors(res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Turnstile-Token, Authorization, X-Nowpayments-Sig');
+  res.setHeader('Access-Control-Max-Age', '600');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Vary', 'Origin');
+}
+
+function reply(res, status, payload) {
+  cors(res);
+  return res.status(status).json(payload);
+}
+
+function parseBody(req) {
+  if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) return req.body;
+  const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body || '');
+  if (!raw || Buffer.byteLength(raw) > MAX_BODY_BYTES) throw Object.assign(new Error('Request body is missing or too large.'), { statusCode: 400 });
+  try {
+    const value = JSON.parse(raw);
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
+    return value;
+  } catch (_) {
+    throw Object.assign(new Error('A valid JSON object is required.'), { statusCode: 400 });
+  }
+}
+
+function validatePayload(body) {
+  if (body.website) throw Object.assign(new Error('Request rejected.'), { statusCode: 400 });
+  const email = String(body.email || '').trim().toLowerCase();
+  if (email.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) {
+    throw Object.assign(new Error('A valid client email is required.'), { statusCode: 400 });
+  }
+  const targetUrl = String(body.target_url || '').trim();
+  let parsed;
+  try { parsed = new URL(/^https?:\/\//i.test(targetUrl) ? targetUrl : 'https://' + targetUrl); }
+  catch (_) { throw Object.assign(new Error('A valid public website URL is required.'), { statusCode: 400 }); }
+  if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname.includes('.') ||
+      parsed.username || parsed.password || parsed.hostname === 'localhost' ||
+      /^(?:\d{1,3}\.){3}\d{1,3}$/.test(parsed.hostname) ||
+      parsed.hostname.endsWith('.local') || parsed.hostname.endsWith('.internal')) {
+    throw Object.assign(new Error('A valid public website URL is required.'), { statusCode: 400 });
+  }
+
+  const code = String(body.package || '').trim().toUpperCase();
+  let amount = ALLOWED_PACKAGES[code];
+  if (code === 'CUSTOM_ENTERPRISE') {
+    amount = Number(body.custom_amount_usd);
+    if (!Number.isFinite(amount) || amount < 1000 || amount > 99999999.99 || Math.round(amount * 100) !== amount * 100) {
+      throw Object.assign(new Error('Custom project checkout must be an agreed amount of at least $1,000.'), { statusCode: 400 });
+    }
+  } else if (!amount) {
+    throw Object.assign(new Error('Unknown package. Choose the $199 Core Audit Fix or $499 Growth & AI Suite.'), { statusCode: 400 });
+  }
+  return { email, targetUrl: parsed.toString(), code, amount };
+}
+
+async function fetchJson(url, options = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    const raw = await response.text();
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch (_) {}
+    if (!response.ok) {
+      const message = data.message || data.error || data.errors?.[0]?.message || ('Upstream service returned HTTP ' + response.status);
+      throw new Error(String(message).slice(0, 300));
+    }
+    return data;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function verifyTurnstile(token, remoteIp) {
+  const secret = String(process.env.TURNSTILE_SECRET_KEY || '').trim();
+  if (!secret) {
+    const previewTest = process.env.CHECKOUT_TEST_MODE === 'true' &&
+      ['development', 'preview'].includes(process.env.VERCEL_ENV) &&
+      process.env.ENABLE_LIVE_CHECKOUT !== 'true';
+    if (previewTest) return true;
+    throw Object.assign(new Error('Security verification is not configured on the payment server.'), { statusCode: 503 });
+  }
+  if (!token) throw Object.assign(new Error('Please complete the security check and try again.'), { statusCode: 403 });
+  const form = new URLSearchParams({ secret, response: token });
+  if (remoteIp) form.set('remoteip', remoteIp);
+  const result = await fetchJson('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: form.toString(),
+  });
+  if (!result.success) throw Object.assign(new Error('Security verification failed. Please retry.'), { statusCode: 403 });
+}
+
+async function supabaseRequest(method, table, payload, query = '') {
+  const base = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const key = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!base || !key) throw new Error('Supabase payment database is not configured.');
+  const url = base + '/rest/v1/' + table + (query ? '?' + query : '');
+  return fetchJson(url, {
+    method,
+    headers: {
+      apikey: key,
+      Authorization: 'Bearer ' + key,
+      'Content-Type': 'application/json',
+      Prefer: 'return=representation',
+    },
+    ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+  });
+}
+
+module.exports = async function handler(req, res) {
+  cors(res);
+  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method !== 'POST') return reply(res, 405, { success: false, error: 'Method not allowed. Use POST.' });
+
+  let orderId = null;
+  try {
+    const body = parseBody(req);
+    if (body.action !== 'create') throw Object.assign(new Error('Unsupported checkout action.'), { statusCode: 400 });
+    const values = validatePayload(body);
+    await verifyTurnstile(String(body.turnstile_token || ''), String(req.headers['x-forwarded-for'] || '').split(',')[0].trim());
+
+    if (process.env.ENABLE_LIVE_CHECKOUT !== 'true') {
+      throw Object.assign(new Error('Live checkout is disabled pending production verification.'), { statusCode: 503 });
+    }
+    if (process.env.FULFILLMENT_WORKER_READY !== 'true') {
+      throw Object.assign(new Error('Checkout is disabled until the fulfillment worker passes end-to-end tests.'), { statusCode: 503 });
+    }
+    const apiKey = String(process.env.NOWPAYMENTS_API_KEY || '').trim();
+    const ipnSecret = String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim();
+    const callback = String(process.env.CRYPTOWEBHOOK_URL || process.env.CRYPTO_WEBHOOK_URL || '').trim();
+    if (!apiKey || !ipnSecret || !callback.startsWith('https://')) {
+      throw Object.assign(new Error('NOWPayments API, IPN secret, or HTTPS callback configuration is missing.'), { statusCode: 503 });
+    }
+
+    orderId = require('crypto').randomUUID();
+    await supabaseRequest('POST', 'client_orders', {
+      order_id: orderId,
+      client_email: values.email,
+      target_url: values.targetUrl,
+      package_type: values.code,
+      amount_usd: values.amount.toFixed(2),
+      pay_currency: PAYMENT_CURRENCY,
+      payment_status: 'PENDING',
+      delivery_status: 'NOT_QUEUED',
+    });
+
+    try {
+      const invoice = await fetchJson('https://api.nowpayments.io/v1/invoice', {
+        method: 'POST',
+        headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          price_amount: values.amount,
+          price_currency: 'usd',
+          pay_currency: PAYMENT_CURRENCY,
+          ipn_callback_url: callback,
+          order_id: orderId,
+          order_description: 'Ummehiba Enterprises ' + values.code.replace(/_/g, ' '),
+          is_fixed_rate: true,
+          is_fee_paid_by_user: true,
+        }),
+      });
+      const invoiceId = String(invoice.id || '').trim();
+      const invoiceUrl = String(invoice.invoice_url || '').trim();
+      let invoiceHost = '';
+      try { invoiceHost = new URL(invoiceUrl).hostname; } catch (_) {}
+      if (!invoiceId || !invoiceUrl.startsWith('https://') || !['nowpayments.io', 'nowpayments.com'].includes(invoiceHost)) {
+        throw new Error('NOWPayments did not return a valid hosted invoice URL.');
+      }
+      await supabaseRequest('PATCH', 'client_orders', {
+        provider_invoice_id: invoiceId,
+        invoice_url: invoiceUrl,
+        payment_status: 'WAITING',
+      }, 'order_id=eq.' + encodeURIComponent(orderId));
+      return reply(res, 200, {
+        success: true, ok: true, order_id: orderId,
+        invoice_url: invoiceUrl, amount_usd: values.amount.toFixed(2),
+        asset: 'USDT', currency: PAYMENT_CURRENCY, network: 'BEP20',
+      });
+    } catch (providerError) {
+      try {
+        await supabaseRequest('PATCH', 'client_orders', { payment_status: 'FAILED' },
+          'order_id=eq.' + encodeURIComponent(orderId));
+      } catch (_) {}
+      throw providerError;
+    }
+  } catch (error) {
+    const status = Number.isInteger(error.statusCode) ? error.statusCode :
+      (/Unknown package|valid client email|valid public website|valid JSON|Request body|Unsupported checkout/i.test(error.message) ? 400 : 500);
+    return reply(res, status, { success: false, ok: false, error: String(error.message || 'Checkout failed.').slice(0, 400) });
+  }
+};
