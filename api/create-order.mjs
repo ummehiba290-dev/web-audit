@@ -153,7 +153,6 @@ export default async function handler(req, res) {
       const packageCode = String(body.package || '').trim().toUpperCase();
       const packageValid = Object.prototype.hasOwnProperty.call(ALLOWED_PACKAGES, packageCode);
       const readiness = {
-        enable_live_checkout: process.env.ENABLE_LIVE_CHECKOUT !== 'false',
         nowpayments_api_key: Boolean(String(process.env.NOWPAYMENTS_API_KEY || '').trim()),
         nowpayments_ipn_secret: Boolean(String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim()),
         crypto_webhook_url: /^https:\/\//i.test(String(process.env.CRYPTO_WEBHOOK_URL || process.env.CRYPTOWEBHOOK_URL || '').trim()),
@@ -174,7 +173,6 @@ export default async function handler(req, res) {
         });
         supabaseRpc = result === true;
       }
-      readiness.live_checkout_allowed = process.env.ENABLE_LIVE_CHECKOUT !== 'false' && readiness.missing_variables.length === 0 && supabaseRpc;
       return reply(res, 200, {
         success: packageValid && supabaseRpc,
         mode: 'SAFE_PREFLIGHT', chargeable: false, order_created: false, nowpayments_called: false,
@@ -186,9 +184,6 @@ export default async function handler(req, res) {
     if (body.action !== 'create') throw Object.assign(new Error('Unsupported checkout action.'), { statusCode: 400 });
     const values = validatePayload(body);
 
-    if (process.env.ENABLE_LIVE_CHECKOUT === 'false') {
-      throw Object.assign(new Error('Live checkout is disabled by the emergency kill-switch.'), { statusCode: 503, code: 'LIVE_CHECKOUT_KILL_SWITCH' });
-    }
     const apiKey = String(process.env.NOWPAYMENTS_API_KEY || '').trim();
     const ipnSecret = String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim();
     const callback = String(process.env.CRYPTOWEBHOOK_URL || process.env.CRYPTO_WEBHOOK_URL || '').trim();
