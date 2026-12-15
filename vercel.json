@@ -9,5 +9,9 @@
         { "key": "Access-Control-Max-Age", "value": "600" }
       ]
     }
+  ],
+  "rewrites": [
+    { "source": "/api/create_order", "destination": "/api/create_order.py" },
+    { "source": "/api/payment-webhook", "destination": "/api/crypto_checkout.py" }
   ]
 }
