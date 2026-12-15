@@ -480,7 +480,7 @@ def recover_untouched_held_crm_prospects(crm_state: dict, prospect_pool: list) -
 
 
 def _log_requalification_summary(transition_counts: dict) -> None:
-    _log_requalification_summary(transition_counts)
+    print("[CRM REQUALIFICATION SUMMARY] " + json.dumps(transition_counts, sort_keys=True))
 
 
 def run_agency_cycle() -> Dict[str, Any]:
@@ -1045,7 +1045,7 @@ def run_agency_cycle() -> Dict[str, Any]:
             transition_counts["remained_held"] += 1
         else:
             transition_counts["excluded_or_suppressed"] += 1
-    print("[CRM REQUALIFICATION SUMMARY] " + json.dumps(transition_counts, sort_keys=True))
+    _log_requalification_summary(transition_counts)
 
     cycle_details = {
         "recent_outreach": sent_this_cycle,
