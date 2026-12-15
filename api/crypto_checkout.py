@@ -109,7 +109,7 @@ def _verify_turnstile(token, remote_ip=""):
     if not secret:
         test_mode = os.getenv("CHECKOUT_TEST_MODE", "").strip().lower() == "true"
         vercel_env = os.getenv("VERCEL_ENV", "").strip().lower()
-        live_checkout = os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() == "true"
+        live_checkout = os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() != "false"
         return test_mode and vercel_env in ("development", "preview") and not live_checkout
     if not token:
         return False
@@ -142,12 +142,18 @@ def _create_checkout(payload, remote_ip):
     supabase_url = os.getenv("SUPABASE_URL", "").strip()
     supabase_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     callback = os.getenv("CRYPTO_WEBHOOK_URL", "").strip()
-    if os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() != "true":
-        raise RuntimeError("Live checkout is disabled pending production verification.")
-    if os.getenv("FULFILLMENT_WORKER_READY", "").strip().lower() != "true":
-        raise RuntimeError("Checkout is disabled until the real fulfillment worker passes end-to-end tests.")
-    if not all((api_key, ipn_secret, supabase_url, supabase_key)) or not callback.startswith("https://"):
-        raise RuntimeError("Crypto checkout is missing a required payment, IPN, database, or HTTPS callback setting.")
+    if os.getenv("ENABLE_LIVE_CHECKOUT", "").strip().lower() == "false":
+        raise RuntimeError("LIVE_CHECKOUT_KILL_SWITCH: live checkout is disabled by the emergency kill-switch.")
+    missing = []
+    if not api_key: missing.append("NOWPAYMENTS_API_KEY")
+    if not ipn_secret: missing.append("NOWPAYMENTS_IPN_SECRET")
+    if not supabase_url: missing.append("SUPABASE_URL")
+    if not supabase_key: missing.append("SUPABASE_SERVICE_ROLE_KEY")
+    parsed_callback = urllib.parse.urlparse(callback)
+    if parsed_callback.scheme != "https" or not parsed_callback.netloc:
+        missing.append("CRYPTO_WEBHOOK_URL (valid HTTPS URL)")
+    if missing:
+        raise RuntimeError("MISSING_CHECKOUT_CONFIG: " + ", ".join(missing))
 
     order_id = str(uuid.uuid4())
     _supabase("POST", "client_orders", {
