@@ -228,7 +228,7 @@ jobs:
           PY
 
       - name: Save encrypted CRM state for the next cycle
-        if: success()
+        if: always()
         uses: actions/cache/save@v4
         with:
           path: |
