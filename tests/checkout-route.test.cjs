@@ -50,7 +50,7 @@ test('network/configuration failure returns JSON and CORS rather than throwing',
     ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true',
     TURNSTILE_SECRET_KEY: 'test-secret', NOWPAYMENTS_API_KEY: 'test-key',
     NOWPAYMENTS_IPN_SECRET: 'test-ipn', CRYPTO_WEBHOOK_URL: 'https://example.com/ipn',
-    SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+    SUPABASE_URL: 'https://project.supabase.co/rest/v1/rest/v1///', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
   });
   try {
     await handler({ method: 'POST', headers: {}, body: {
@@ -98,6 +98,8 @@ test('synthetic $499 checkout creates pending Supabase order and returns hosted 
     assert.equal(res.payload.amount_usd, '499.00');
     const insert = calls.find(call => call.url.includes('/rest/v1/client_orders') && call.options.method === 'POST');
     assert.ok(insert, 'pending order must be inserted before invoice creation');
+    assert.equal(insert.url, 'https://project.supabase.co/rest/v1/client_orders');
+    assert.ok(calls.some(call => call.url === 'https://api.nowpayments.io/v1/invoice'));
     const order = JSON.parse(insert.options.body);
     assert.equal(order.package_type, 'GROWTH_SUITE');
     assert.equal(order.amount_usd, '499.00');
@@ -179,5 +181,78 @@ test('checkout fallback rejects a filled honeypot before database or payment cal
     assert.equal(called, false);
   } finally {
     global.fetch = oldFetch;
+  }
+});
+
+
+test('synthetic $199 checkout creates pending Supabase order and returns hosted invoice', async () => {
+  const res = response();
+  const oldFetch = global.fetch;
+  const oldEnv = { ...process.env };
+  Object.assign(process.env, {
+    ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true',
+    TURNSTILE_SECRET_KEY: 'test-secret', NOWPAYMENTS_API_KEY: 'test-key',
+    NOWPAYMENTS_IPN_SECRET: 'test-ipn', CRYPTO_WEBHOOK_URL: 'https://example.com/api/payment-webhook',
+    SUPABASE_URL: 'https://project.supabase.co/rest/v1/', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+  });
+  const calls = [];
+  global.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    const payload = String(url).includes('/siteverify') ? { success: true } :
+      String(url).includes('/v1/invoice') ? {
+        id: 'invoice-199', invoice_url: 'https://nowpayments.io/payment/?iid=invoice-199'
+      } : [];
+    return { ok: true, status: 200, async text() { return JSON.stringify(payload); } };
+  };
+  try {
+    await handler({ method: 'POST', headers: {}, body: {
+      action: 'create', package: 'CORE_AUDIT_FIX', email: 'client@example.com',
+      target_url: 'https://client.example.com', turnstile_token: 'valid-test-token'
+    } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.payload.success, true);
+    assert.equal(res.payload.amount_usd, '199.00');
+    assert.equal(res.payload.invoice_url, 'https://nowpayments.io/payment/?iid=invoice-199');
+    const insert = calls.find(call => call.options.method === 'POST' && call.url.endsWith('/rest/v1/client_orders'));
+    assert.ok(insert);
+    assert.equal(insert.url, 'https://project.supabase.co/rest/v1/client_orders');
+    assert.equal(JSON.parse(insert.options.body).amount_usd, '199.00');
+    assert.ok(calls.some(call => call.url === 'https://api.nowpayments.io/v1/invoice'));
+  } finally {
+    global.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
+  }
+});
+
+test('upstream Supabase error is returned as structured JSON instead of an unhandled crash', async () => {
+  const res = response();
+  const oldFetch = global.fetch;
+  const oldEnv = { ...process.env };
+  Object.assign(process.env, {
+    ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true',
+    TURNSTILE_SECRET_KEY: 'test-secret', NOWPAYMENTS_API_KEY: 'test-key',
+    NOWPAYMENTS_IPN_SECRET: 'test-ipn', CRYPTO_WEBHOOK_URL: 'https://example.com/api/payment-webhook',
+    SUPABASE_URL: 'https://project.supabase.co/rest/v1/rest/v1', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+  });
+  global.fetch = async (url) => {
+    if (String(url).includes('/siteverify')) return { ok: true, status: 200, async text() { return '{"success":true}'; } };
+    return { ok: false, status: 400, async text() { return '{"code":"PGRST204","message":"Column not found"}'; } };
+  };
+  try {
+    await handler({ method: 'POST', headers: {}, body: {
+      action: 'create', package: 'CORE_AUDIT_FIX', email: 'client@example.com',
+      target_url: 'https://client.example.com', turnstile_token: 'valid-test-token'
+    } }, res);
+    assert.equal(res.statusCode, 502);
+    assert.equal(res.payload.success, false);
+    assert.equal(res.payload.upstream.service, 'project.supabase.co');
+    assert.equal(res.payload.upstream.status, 400);
+    assert.equal(res.payload.upstream.response.code, 'PGRST204');
+    assert.match(res.payload.error, /Column not found/);
+  } finally {
+    global.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
   }
 });
