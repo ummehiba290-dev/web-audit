@@ -126,5 +126,33 @@ class TestCountryVerification(unittest.TestCase):
                 cv._CACHE.clear()
 
 
+    def test_official_jsonld_us_country_verifies_without_nominatim(self):
+        page = '''<script type="application/ld+json">
+        {"@type":"LocalBusiness","address":{"@type":"PostalAddress","addressCountry":"US"}}
+        </script>'''
+        result = cv.verify_us_secondary_evidence("example.com", page)
+        self.assertTrue(result["country_verified"])
+        self.assertEqual(result["country"], "US")
+        self.assertEqual(result["country_source"], "official_site_jsonld_address_country")
+
+    def test_official_state_and_zip_verifies_us(self):
+        page = "<footer>Houston, Texas 77002</footer>"
+        result = cv.verify_us_secondary_evidence("example.com", page)
+        self.assertTrue(result["country_verified"])
+        self.assertEqual(result["country_source"], "official_site_us_state_zip")
+
+    def test_us_phone_alone_does_not_verify_country(self):
+        page = "<footer>Call (713) 555-0123</footer>"
+        result = cv.verify_us_secondary_evidence("example.com", page)
+        self.assertFalse(result["country_verified"])
+
+    def test_target_city_state_must_match_official_site(self):
+        page = "<footer>Houston, Texas — Call +1 (713) 555-0123</footer>"
+        result = cv.verify_us_secondary_evidence("example.com", page, discovery_context="Houston, Texas dentist")
+        self.assertTrue(result["country_verified"])
+        self.assertIn("city_state_target", result["country_source"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
