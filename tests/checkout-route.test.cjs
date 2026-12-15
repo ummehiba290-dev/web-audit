@@ -139,7 +139,7 @@ test('checkout succeeds without Turnstile secret using honeypot and IP rate limi
   try {
     await handler({
       method: 'POST',
-      headers: { 'x-forwarded-for': '203.0.113.25, 10.0.0.1' },
+      headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.25, 10.0.0.1' },
       body: {
         action: 'create', package: 'CORE_AUDIT_FIX', email: 'buyer@example.com',
         target_url: 'https://buyer.example.com', turnstile_token: ''
