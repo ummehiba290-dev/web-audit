@@ -269,8 +269,8 @@ class EmailCommander:
                     )
                     bounced_recipient = _extract_bounced_recipient(msg, body) if is_bounce else ""
                     permanent_dsn = bool(is_bounce and re.search(
-                        r"(?:\\b5\\d\\d\\b|\\b5\\.\\d\\.\\d\\b|NoSuchUser|Address not found|user unknown|recipient address rejected)",
-                        subject + "\\n" + body, re.I,
+                        r"(?:\b5\d\d\b|\b5\.\d\.\d\b|NoSuchUser|Address not found|user unknown|recipient address rejected)",
+                        subject + "\n" + body, re.I,
                     ))
                     original_message_id = ""
                     if is_bounce:
