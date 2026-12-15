@@ -75,6 +75,23 @@ def reconcile_ghost_bounces(outreach_attempts, leads, now=None):
     return reset
 
 
+def _is_verified_spam_complaint(item, now=None):
+    """Count only provider feedback events with an identifier, source, and timestamp."""
+    if not isinstance(item, dict) or str(item.get("status", "")).upper() not in SPAM_COMPLAINT_STATUSES:
+        return False
+    feedback_id = str(item.get("complaint_feedback_id") or item.get("feedback_id") or "").strip()
+    source = str(item.get("complaint_source") or "").strip().upper()
+    complaint_at = _parse_timestamp(item.get("complaint_received_at"))
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    allowed_sources = {"GMAIL_POSTMASTER", "PROVIDER_FEEDBACK_LOOP", "ISP_FEEDBACK_LOOP"}
+    return bool(
+        feedback_id and source in allowed_sources and complaint_at
+        and now.astimezone(timezone.utc) - timedelta(days=30) <= complaint_at <= now.astimezone(timezone.utc) + timedelta(minutes=5)
+    )
+
+
 def evaluate_email_ramp(outreach_attempts, leads, now=None):
     """Return cap, stage and observed quality metrics from the last 30 days."""
     now = now or datetime.now(timezone.utc)
@@ -92,10 +109,7 @@ def evaluate_email_ramp(outreach_attempts, leads, now=None):
 
     sent = [item for item in recent if item.get("status") == "SENT" or _is_verified_campaign_bounce(item, now)]
     bounced = sum(1 for item in sent if _is_verified_campaign_bounce(item, now))
-    complaints = sum(
-        1 for item in recent
-        if str(item.get("status", "")).upper() in SPAM_COMPLAINT_STATUSES
-    )
+    complaints = sum(1 for item in recent if _is_verified_spam_complaint(item, now))
     opted_out = sum(
         1 for lead in (leads or [])
         if isinstance(lead, dict) and lead.get("status") == "OPTED_OUT"
@@ -121,7 +135,7 @@ def evaluate_email_ramp(outreach_attempts, leads, now=None):
         "quality_ok": not circuit_breaker,
         "circuit_breaker_active": circuit_breaker,
         "automatic_ceiling": MAX_AUTOMATIC_DAILY_CAP,
-        "note": "24/day active cap; pause only on verified campaign bounce rate >2% or recorded spam complaint rate >0.1%. Provider complaint telemetry is not integrated; CRM-recorded complaint events are counted only when present.",
+        "note": "24/day active cap; pause only on verified campaign bounce rate >2% or verified provider spam complaint rate >0.1%. Only events with a provider feedback ID, recognised source, and timestamp count.",
     }
 
 
