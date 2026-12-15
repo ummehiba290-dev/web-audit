@@ -27,7 +27,7 @@ from crypto_checkout import (
 
 
 def _cors_headers(handler):
-    """Attach CORS headers consistently to every API response."""
+    """Attach canonical-origin CORS headers; never wildcard provider or unknown origins."""
     configured_origin = os.getenv(
         "CHECKOUT_ALLOWED_ORIGIN", "https://ummehiba290-dev.github.io"
     ).strip()
