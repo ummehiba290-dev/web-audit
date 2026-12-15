@@ -491,14 +491,23 @@
         } catch (_) {
           throw new Error('Checkout server returned HTTP ' + response.status + ' with a non-JSON response. Please contact support.');
         }
-        if (!response.ok || !result.ok || !result.invoice_url) {
+        if (!response.ok || !(result.success || result.ok) || !result.invoice_url) {
           const detail = result.error || result.message || result.detail;
           throw new Error('Checkout HTTP ' + response.status + ': ' + (detail || 'Invoice could not be created.'));
         }
         status.textContent = 'Secure invoice created. Redirecting to payment provider...';
         window.location.assign(result.invoice_url);
       } catch (error) {
-        status.textContent = (error && error.message) ? error.message : 'Unable to create invoice. Please try again. Check your connection and retry.';
+        const message = String(error && error.message || 'Unknown network error');
+        if (error instanceof TypeError || /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(message)) {
+          status.textContent = 'Network request failed. Endpoint attempted: ' + window.UMMEHIBA_CHECKOUT_API +
+            '. Check your internet connection and Vercel deployment/status, then retry. No payment was confirmed.';
+        } else if (error && error.name === 'TimeoutError') {
+          status.textContent = 'Checkout request timed out. Endpoint attempted: ' + window.UMMEHIBA_CHECKOUT_API +
+            '. Check Vercel status and retry. No payment was confirmed.';
+        } else {
+          status.textContent = message;
+        }
         if (window.turnstile && turnstileWidgetId !== null) window.turnstile.reset(turnstileWidgetId);
       } finally {
         button.disabled = false;
