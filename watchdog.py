@@ -47,6 +47,7 @@ def _check_frontend():
 def _check_checkout():
     endpoint = os.getenv("AUDITOS_CHECKOUT_API", "https://web-audit-pi.vercel.app/api/create-order").strip()
     origin = os.getenv("AUDITOS_SITE_ORIGIN", "https://ummehiba290-dev.github.io").strip()
+    failures = []
     req = urllib.request.Request(endpoint, data=b"", headers={
         "Origin": origin, "Access-Control-Request-Method": "POST",
         "Access-Control-Request-Headers": "content-type",
@@ -60,13 +61,13 @@ def _check_checkout():
         options_status = exc.code
         allow_origin = exc.headers.get("Access-Control-Allow-Origin", "")
         allow_methods = exc.headers.get("Access-Control-Allow-Methods", "")
-        if options_status not in (200, 204):
-            raise RuntimeError(f"checkout OPTIONS HTTP {options_status}")
-    if options_status not in (200, 204) or allow_origin != origin or "POST" not in allow_methods.upper():
-        raise RuntimeError(
-            f"checkout OPTIONS invalid (HTTP {options_status}, origin={allow_origin or 'missing'}, methods={allow_methods or 'missing'})"
-        )
-    print(f"[WATCHDOG CHECKOUT] OPTIONS HTTP {options_status}; allow_origin={allow_origin}; allow_methods={allow_methods}")
+    options_valid = options_status in (200, 204) and allow_origin == origin and "POST" in allow_methods.upper()
+    print(
+        f"[WATCHDOG CHECKOUT] OPTIONS HTTP {options_status}; "
+        f"allow_origin={allow_origin or 'missing'}; allow_methods={allow_methods or 'missing'}; valid={options_valid}"
+    )
+    if not options_valid:
+        failures.append(f"OPTIONS CORS invalid (HTTP {options_status}, origin={allow_origin or 'missing'})")
 
     results = []
     for package, expected_amount in (("199", 199), ("499", 499)):
@@ -87,20 +88,25 @@ def _check_checkout():
         try:
             body = json.loads(raw)
         except (TypeError, ValueError):
-            raise RuntimeError(f"checkout POST package={package} HTTP {status}; non-JSON response={_safe(raw)}")
+            body = {"non_json_response": _safe(raw)}
         print(
             f"[WATCHDOG CHECKOUT] POST package={package} HTTP {status}; "
             f"allow_origin={response_origin or 'missing'}; response={json.dumps(body, sort_keys=True)}"
         )
         package_info = body.get("package") if isinstance(body, dict) else {}
-        if (
-            status != 200 or response_origin != origin or body.get("success") is not True or
-            not isinstance(package_info, dict) or package_info.get("valid") is not True or
-            package_info.get("amount_usd") != expected_amount or body.get("chargeable") is not False or
-            body.get("order_created") is not False or body.get("nowpayments_called") is not False
-        ):
-            raise RuntimeError(f"checkout POST package={package} preflight failed (HTTP {status})")
-        results.append(str(package) + "=$" + str(expected_amount) + " HTTP " + str(status) + " SAFE_PREFLIGHT")
+        post_valid = (
+            status == 200 and response_origin == origin and isinstance(body, dict) and
+            body.get("success") is True and isinstance(package_info, dict) and
+            package_info.get("valid") is True and package_info.get("amount_usd") == expected_amount and
+            body.get("chargeable") is False and body.get("order_created") is False and
+            body.get("nowpayments_called") is False
+        )
+        if not post_valid:
+            failures.append(f"POST package={package} preflight invalid (HTTP {status})")
+        else:
+            results.append(str(package) + "=$" + str(expected_amount) + " HTTP " + str(status) + " SAFE_PREFLIGHT")
+    if failures:
+        raise RuntimeError("; ".join(failures))
     return f"OPTIONS HTTP {options_status}; " + "; ".join(results)
 
 
