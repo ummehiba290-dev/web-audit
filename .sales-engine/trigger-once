@@ -1,2 +1,2 @@
-One-time authorized production Sales Engine verification retry after outreach_attempts initialization correction (2026-12-15).
-Run exactly once. Preserve all compliance, first-party country, custom-domain DNS MX, commercial-site, sender identity, postal address, suppression, ramp, and 2-per-cycle dispatch gates. No retries of uncertain SMTP sends.
+One-time authorized production Sales Engine verification after strict Gemini JSON preflight fix (2026-12-15).
+Exactly one cycle. Existing compliance, first-party US evidence, same-domain DNS MX, corporate SMB classification, sender, postal, suppression, ramp, and 2-per-cycle cap remain mandatory. Never retry uncertain SMTP sends.
