@@ -113,9 +113,13 @@ async function fetchJson(url, options = {}) {
 }
 
 async function consumeCheckoutRateLimit(remoteIp) {
-  if (!remoteIp) throw Object.assign(new Error('Unable to verify the client network. Please retry.'), { statusCode: 503 });
+  if (!remoteIp) throw Object.assign(new Error('Unable to verify the client network. Please retry.'), {
+    statusCode: 503, code: 'CHECKOUT_RATE_LIMIT_UNAVAILABLE',
+  });
   const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-  if (!serviceKey) throw Object.assign(new Error('Checkout rate-limit service is not configured.'), { statusCode: 503 });
+  if (!serviceKey) throw Object.assign(new Error('Checkout rate-limit service is not configured.'), {
+    statusCode: 503, code: 'CHECKOUT_RATE_LIMIT_UNAVAILABLE',
+  });
   const ipHash = createHash('sha256').update(serviceKey).update(':').update(remoteIp).digest('hex');
   let allowed;
   try {
@@ -227,14 +231,13 @@ export default async function handler(req, res) {
       });
     }
     if (body.action !== 'create') throw Object.assign(new Error('Unsupported checkout action.'), { statusCode: 400 });
+    const values = validatePayload(body);
     if (String(process.env.ENABLE_LIVE_CHECKOUT || '').trim().toLowerCase() !== 'true') {
       throw Object.assign(new Error('Live checkout is disabled by the emergency kill-switch.'), { statusCode: 503, code: 'LIVE_CHECKOUT_DISABLED' });
     }
     if (String(process.env.FULFILLMENT_WORKER_READY || '').trim().toLowerCase() !== 'true') {
       throw Object.assign(new Error('Fulfillment is not marked ready; live checkout is paused.'), { statusCode: 503, code: 'FULFILLMENT_NOT_READY' });
     }
-    const values = validatePayload(body);
-
     const apiKey = String(process.env.NOWPAYMENTS_API_KEY || '').trim();
     const ipnSecret = String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim();
     const callback = String(process.env.CRYPTOWEBHOOK_URL || process.env.CRYPTO_WEBHOOK_URL || 'https://web-audit-pi.vercel.app/api/payment-webhook').trim();
