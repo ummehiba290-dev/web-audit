@@ -10,6 +10,25 @@ const ALLOWED_PACKAGES = Object.freeze({
 const PAYMENT_CURRENCY = 'usdtbsc';
 const MAX_BODY_BYTES = 16000;
 
+// Keep the invoice request deterministic: the customer must pay USDT on BNB Smart Chain.
+function buildInvoicePayload(amount, orderId, callback, description) {
+  return {
+    price_amount: amount,
+    price_currency: 'usd',
+    pay_currency: PAYMENT_CURRENCY,
+    ipn_callback_url: callback,
+    order_id: orderId,
+    order_description: description,
+    is_fixed_rate: true,
+    is_fee_paid_by_user: true,
+  };
+}
+
+function isUsdtBscWalletConfigurationError(error) {
+  const detail = [error?.message, JSON.stringify(error?.upstream?.response || {})].join(' ');
+  return /(?:usdtbsc|bep.?20|payout.?wallet|wallet).{0,100}(?:not configured|not set|missing|unsupported|invalid)|(?:not configured|not set|missing|unsupported|invalid).{0,100}(?:usdtbsc|bep.?20|payout.?wallet|wallet)/i.test(detail);
+}
+
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -216,16 +235,10 @@ export default async function handler(req, res) {
       const invoice = await fetchJson('https://api.nowpayments.io/v1/invoice', {
         method: 'POST',
         headers: { 'x-api-key': apiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          price_amount: values.amount,
-          price_currency: 'usd',
-          pay_currency: PAYMENT_CURRENCY,
-          ipn_callback_url: callback,
-          order_id: orderId,
-          order_description: 'Ummehiba Enterprises ' + values.code.replace(/_/g, ' '),
-          is_fixed_rate: true,
-          is_fee_paid_by_user: true,
-        }),
+        body: JSON.stringify(buildInvoicePayload(
+          values.amount, orderId, callback,
+          'Ummehiba Enterprises ' + values.code.replace(/_/g, ' ')
+        )),
       });
       const invoiceId = String(invoice.id || '').trim();
       const invoiceUrl = String(invoice.invoice_url || '').trim();
@@ -245,6 +258,11 @@ export default async function handler(req, res) {
         asset: 'USDT', currency: PAYMENT_CURRENCY, network: 'BEP20',
       });
     } catch (providerError) {
+      if (isUsdtBscWalletConfigurationError(providerError)) {
+        providerError.message = 'NOWPAYMENTS_USDTBSC_WALLET_NOT_CONFIGURED: NOWPayments rejected USDT on BNB Smart Chain (usdtbsc). Configure and enable the USDT-BEP20 payout wallet/network in the NOWPayments merchant dashboard, then retry.';
+        providerError.code = 'NOWPAYMENTS_USDTBSC_WALLET_NOT_CONFIGURED';
+        providerError.statusCode = 502;
+      }
       try {
         await supabaseRequest('PATCH', 'client_orders', { payment_status: 'FAILED' },
           'order_id=eq.' + encodeURIComponent(orderId));

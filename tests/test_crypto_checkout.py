@@ -4,7 +4,7 @@ import unittest
 from decimal import Decimal
 from unittest.mock import patch
 
-from api.crypto_checkout import _cors_headers, _verify_turnstile
+from api.crypto_checkout import _build_invoice_payload, _cors_headers, _is_usdtbsc_wallet_configuration_error, _verify_turnstile
 
 from crypto_checkout import (
     PAYMENT_CURRENCY,
@@ -20,6 +20,25 @@ from crypto_checkout import (
 class TestCryptoCheckout(unittest.TestCase):
     def test_currency_is_exact_usdt_on_bep20(self):
         self.assertEqual(PAYMENT_CURRENCY, "usdtbsc")
+
+    def test_hosted_invoice_payload_locks_usdtbsc_for_both_fixed_packages(self):
+        for amount in ("199.00", "499.00"):
+            payload = _build_invoice_payload(
+                amount, "order-123", "https://merchant.example/ipn", "Test order"
+            )
+            self.assertEqual(payload["price_amount"], amount)
+            self.assertEqual(payload["price_currency"], "usd")
+            self.assertEqual(payload["pay_currency"], "usdtbsc")
+            self.assertIs(payload["is_fee_paid_by_user"], True)
+            self.assertEqual(payload["ipn_callback_url"], "https://merchant.example/ipn")
+
+    def test_usdtbsc_wallet_configuration_error_is_recognized(self):
+        self.assertTrue(_is_usdtbsc_wallet_configuration_error(
+            "USDTBSC payout wallet is not configured for this merchant"
+        ))
+        self.assertFalse(_is_usdtbsc_wallet_configuration_error(
+            "Invalid email address"
+        ))
 
     def test_signature_verification_uses_recursive_sorted_json_and_sha512(self):
         payload = {"z": 2, "nested": {"b": True, "a": "x"}, "a": 1}
