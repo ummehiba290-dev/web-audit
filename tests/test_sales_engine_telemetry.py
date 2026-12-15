@@ -45,5 +45,13 @@ class TestSalesEngineRunTelemetry(unittest.TestCase):
         self.assertNotIn("private@example.com", repr(result))
 
 
+    def test_exact_newly_discovered_count_overrides_lifetime_and_legacy_totals(self):
+        row = _sales_engine_run_row(
+            {"total_leads_analyzed": 49},
+            {"hunted_total": 3, "discovered_this_run": 1, "prospects_ready_for_dispatch": 0},
+        )
+        self.assertEqual(row["discovered_count"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

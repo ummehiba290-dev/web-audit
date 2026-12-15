@@ -250,6 +250,111 @@ def _country_and_subscriber_type_from_site(base_url: str) -> tuple[str, str]:
     return country, subscriber_type
 
 
+
+US_COMMERCIAL_SCHEMA_TYPES = {
+    "localbusiness", "dentist", "dentistoffice", "medicalbusiness", "medicalclinic",
+    "physician", "physicianoffice", "roofingcontractor", "hvacbusiness",
+    "plumber", "electrician", "legalservice", "accountingservice",
+    "professionalservice", "automotivebusiness", "homeandconstructionbusiness",
+}
+US_COMMERCIAL_TERMS = (
+    "dental clinic", "dentist", "orthodont", "medical clinic", "medical practice",
+    "physician", "roofing contractor", "roofer", "hvac", "heating and cooling",
+    "plumbing", "plumber", "electrician", "law firm", "attorney", "accountant",
+    "accounting firm", "tax preparation", "local service business",
+)
+
+
+def refresh_us_prospect_evidence(lead: dict) -> dict:
+    """Refresh first-party US, custom-domain MX, and commercial-site evidence for a queued lead."""
+    if not isinstance(lead, dict):
+        return {"country_verified": False, "mx_verified": False, "subscriber_verified": False}
+    domain = extract_actual_domain(str(lead.get("domain") or lead.get("source_url") or ""))
+    if not domain:
+        return {"country_verified": False, "mx_verified": False, "subscriber_verified": False}
+    base_url = "https://" + domain
+    try:
+        page = html.unescape(_fetch_text(base_url, timeout=7))
+    except Exception:
+        page = ""
+    public_address = str(lead.get("public_business_address") or "") or public_postal_address_from_jsonld(page)
+    evidence = verify_business_country(domain, public_address) if public_address else {
+        "country": "", "country_name": "", "country_verified": False,
+        "country_source": "", "country_tld_hint": country_hint_from_domain(domain),
+        "country_tld_hint_only": bool(country_hint_from_domain(domain)),
+    }
+    context = " ".join(str(lead.get(key) or "") for key in (
+        "discovery_context", "source_title", "business_name", "city", "state",
+        "source_snippet", "source_query",
+    ))
+    if not evidence.get("country_verified"):
+        secondary = verify_us_secondary_evidence(domain, page, public_address, context)
+        if secondary.get("country_verified"):
+            evidence.update(secondary)
+            evidence["country_code"] = "US"
+            evidence["country_tld_hint_only"] = False
+    if evidence.get("country_verified") and str(evidence.get("country", "")).upper() in {"US", "USA", "UNITED STATES"}:
+        lead.update({
+            "country": "US", "country_code": "US", "country_name": "United States",
+            "country_verified": True, "country_source": evidence.get("country_source", ""),
+            "country_evidence": {**(lead.get("country_evidence") if isinstance(lead.get("country_evidence"), dict) else {}), **evidence},
+            "public_business_address": public_address,
+        })
+    email_addr = str(lead.get("email") or "").strip().lower()
+    email_domain = email_addr.rsplit("@", 1)[1] if "@" in email_addr else ""
+    own_domain = bool(email_domain and is_business_email_for_domain(email_addr, domain))
+    mx_verified = bool(own_domain and is_valid_email_and_mx(email_addr, check_dns=True))
+    if mx_verified:
+        lead["mx_verified"] = True
+    else:
+        lead["mx_verified"] = False
+
+    schema_types = set()
+    scripts = re.findall(
+        r"<script\b[^>]*type=\"application/ld\+json\"[^>]*>(.*?)</script\s*>",
+        page, flags=re.I | re.S,
+    )
+    def walk(value):
+        if isinstance(value, dict):
+            raw = value.get("@type", [])
+            raw = raw if isinstance(raw, list) else [raw]
+            schema_types.update(re.sub(r"[^a-z]", "", str(x).split("/")[-1].split("#")[-1].casefold()) for x in raw)
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+    for script in scripts:
+        try:
+            walk(json.loads(script))
+        except (ValueError, TypeError):
+            continue
+    business_text = " ".join((page, context, str(lead.get("business_name") or ""))).casefold()
+    commercial_type = bool(schema_types.intersection(US_COMMERCIAL_SCHEMA_TYPES)) or any(term in business_text for term in US_COMMERCIAL_TERMS)
+    source_url = str(lead.get("email_source_url") or lead.get("source_url") or "")
+    source_domain = extract_actual_domain(source_url) if source_url else ""
+    published_on_site = bool(source_domain and _registrable_domain(source_domain) == _registrable_domain(domain))
+    commercial_verified = bool(
+        lead.get("country_verified") is True and str(lead.get("country_code", "")).upper() == "US"
+        and commercial_type and own_domain and mx_verified and published_on_site
+    )
+    if commercial_verified:
+        lead["subscriber_type"] = "corporate"
+        lead["commercial_subscriber_evidence"] = {
+            "verified": True, "country": "US",
+            "website_business_type_verified": True,
+            "custom_registrable_domain_email": True,
+            "dns_mx_verified": True,
+            "public_first_party_contact_source": True,
+        }
+    return {
+        "country_verified": lead.get("country_verified") is True,
+        "mx_verified": mx_verified,
+        "subscriber_verified": commercial_verified,
+        "country_source": lead.get("country_source", ""),
+    }
+
+
 def get_serpapi_account_info() -> Dict[str, Any]:
     """Read plan and remaining-search metadata; this account endpoint uses no search credits."""
     api_key = os.getenv("SERPAPI_API_KEY", "").strip()
