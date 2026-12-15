@@ -8,6 +8,7 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 from supabase_url import normalize_supabase_base
+from discord_transport import post_discord_webhook
 from typing import Optional, Dict, Any
 
 AUDITOS_URL = "https://ummehiba290-dev.github.io/web-audit/"
@@ -158,6 +159,11 @@ def _sales_engine_run_row(metrics: Dict[str, Any], details: Dict[str, Any]) -> d
 
 
 def write_sales_engine_run(metrics: Dict[str, Any], details: Optional[Dict[str, Any]] = None) -> bool:
+    # Persist only from an explicitly enabled production sales-cycle step.
+    # CI, unit tests, Hunter smoke, and audit-only diagnostics must never create rows.
+    if os.getenv("SALES_ENGINE_TELEMETRY_ENABLED", "").strip().lower() != "true":
+        print("[SALES TELEMETRY] Persistence disabled outside the explicitly enabled production cycle.")
+        return False
     base = normalize_supabase_base(os.getenv("SUPABASE_URL", ""))
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not base or not key:
@@ -315,17 +321,11 @@ def _post_discord(url: str, payload: Dict[str, Any], label: str) -> bool:
     last_error = None
     for index, candidate in enumerate(ordered):
         try:
-            req = urllib.request.Request(
-                candidate, data=json.dumps(payload).encode("utf-8"),
-                headers={"Content-Type": "application/json", "User-Agent": "UmmehibaAgency/2.0"},
-                method="POST"
-            )
-            with urllib.request.urlopen(req, timeout=10) as response:
-                delivered = response.status in (200, 204)
-                print(f"[{label}] Discord HTTP {response.status}")
-                if delivered:
-                    return True
-                last_status = response.status
+            status = post_discord_webhook(candidate, payload, timeout=10)
+            print(f"[{label}] Discord HTTP {status}")
+            if 200 <= status < 300:
+                return True
+            last_status = status
         except urllib.error.HTTPError as exc:
             last_status = exc.code
             print(f"[{label}] Discord webhook rejected (HTTP {exc.code}); trying configured fallback if available.")

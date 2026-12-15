@@ -14,7 +14,7 @@ from ai_os import _is_country_verification_failure, archive_unqualified_lead, qu
 from strategist import generate_pitch, generate_deal_closer_reply
 from commander import EmailCommander, _extract_bounced_recipient
 from researcher import audit_website
-from boardroom import notify_boss_payment_intent, send_cycle_telemetry
+from boardroom import notify_boss_payment_intent, send_cycle_telemetry, write_sales_engine_run
 
 
 class TestUmmehibaAgencySystem(unittest.TestCase):
@@ -23,6 +23,30 @@ class TestUmmehibaAgencySystem(unittest.TestCase):
     def setUp(self):
         self.guard = CryptoGuard(key=Fernet.generate_key())
 
+    @patch.dict(os.environ, {"SUPABASE_URL": "https://example.supabase.co", "SUPABASE_SERVICE_ROLE_KEY": "test-service-role-key"}, clear=True)
+    @patch("boardroom.urllib.request.urlopen")
+    def test_sales_telemetry_writes_are_disabled_without_explicit_production_opt_in(self, mocked_urlopen):
+        self.assertFalse(write_sales_engine_run({}, {}))
+        mocked_urlopen.assert_not_called()
+
+    @patch.dict(os.environ, {"SALES_ENGINE_TELEMETRY_ENABLED": "false", "SUPABASE_URL": "https://example.supabase.co", "SUPABASE_SERVICE_ROLE_KEY": "test-service-role-key"}, clear=True)
+    @patch("boardroom.urllib.request.urlopen")
+    def test_sales_telemetry_explicit_false_never_writes(self, mocked_urlopen):
+        self.assertFalse(write_sales_engine_run({"total_leads_analyzed": 99}, {}))
+        mocked_urlopen.assert_not_called()
+
+    @patch.dict(os.environ, {"SALES_ENGINE_TELEMETRY_ENABLED": "true", "SUPABASE_URL": "https://example.supabase.co", "SUPABASE_SERVICE_ROLE_KEY": "test-service-role-key", "GITHUB_RUN_ID": "test-run", "GITHUB_RUN_ATTEMPT": "1"}, clear=True)
+    @patch("boardroom.urllib.request.urlopen")
+    def test_sales_telemetry_persists_only_after_explicit_opt_in(self, mocked_urlopen):
+        class FakeResponse:
+            status = 204
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+        mocked_urlopen.return_value = FakeResponse()
+        self.assertTrue(write_sales_engine_run({"total_leads_analyzed": 3}, {"discovered_this_run": 3}))
+        request = mocked_urlopen.call_args.args[0]
+        self.assertIn("/sales_engine_runs?", request.full_url)
+        self.assertEqual(json.loads(request.data)["run_id"], "test-run-1")
     @patch.dict(os.environ, {}, clear=True)
     @patch("strategist.generate_text")
     def test_client_email_is_not_sent_to_gemini_by_default(self, mocked_generate):
@@ -451,10 +475,10 @@ class TestUmmehibaEnterpriseEngine(unittest.TestCase):
         self.assertIn("has_hsts", res)
         self.assertIn("performance_score", res)
 
-    @patch.dict(os.environ, {"DEAL_LOCK_WEBHOOK": "https://discord.example/fallback"}, clear=False)
+    @patch.dict(os.environ, {"DEAL_LOCK_WEBHOOK": "https://discord.com/api/webhooks/2/fallbacktoken"}, clear=False)
     @patch("boardroom.urllib.request.urlopen")
     def test_discord_webhook_falls_back_after_forbidden_primary(self, mocked_urlopen):
-        forbidden = urllib.error.HTTPError("https://discord.example/primary", 403, "forbidden", {}, io.BytesIO(b""))
+        forbidden = urllib.error.HTTPError("https://discord.com/api/webhooks/1/primarytoken", 403, "forbidden", {}, io.BytesIO(b""))
         class FakeResponse:
             status = 204
             def __enter__(self):
@@ -463,7 +487,7 @@ class TestUmmehibaEnterpriseEngine(unittest.TestCase):
                 return False
         mocked_urlopen.side_effect = [forbidden, FakeResponse()]
         from boardroom import send_cycle_telemetry
-        self.assertTrue(send_cycle_telemetry({"agency_status": "AUDIT_ONLY"}, webhook_url="https://discord.example/primary"))
+        self.assertTrue(send_cycle_telemetry({"agency_status": "AUDIT_ONLY"}, webhook_url="https://discord.com/api/webhooks/1/primarytoken"))
         self.assertEqual(mocked_urlopen.call_count, 2)
 
     @patch("boardroom._post_discord", return_value=True)

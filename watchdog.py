@@ -13,6 +13,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from supabase_url import normalize_supabase_base
+from discord_transport import post_discord_webhook
 
 
 def _safe(value):
@@ -85,6 +86,25 @@ def _load_crm():
     return state
 
 
+def _recent_sales_engine_sends_24h():
+    base = normalize_supabase_base(os.getenv("SUPABASE_URL", ""))
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not base or not key:
+        return None
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    query = urllib.parse.urlencode({"select": "run_id,emails_sent_count", "created_at": "gte." + cutoff, "order": "created_at.desc", "limit": "200"})
+    url = base + "/rest/v1/sales_engine_runs?" + query
+    try:
+        with _get(url, {"apikey": key, "Authorization": "Bearer " + key, "Accept": "application/json"}) as response:
+            rows = json.loads(response.read(500000).decode("utf-8"))
+        if not isinstance(rows, list):
+            raise RuntimeError("sales_engine_runs returned an invalid 24-hour payload")
+        return sum(max(0, int(row.get("emails_sent_count", 0) or 0)) for row in rows if isinstance(row, dict))
+    except Exception as exc:
+        print(f"[WATCHDOG] sales_engine_runs 24h telemetry unavailable ({type(exc).__name__}); using CRM evidence.")
+        return None
+
+
 def _rolling_send_health(state):
     now = datetime.now(timezone.utc)
     cutoff = now - timedelta(hours=24)
@@ -104,11 +124,14 @@ def _rolling_send_health(state):
                 sent += 1
         except (TypeError, ValueError):
             continue
-    if discovered > 0 and sent == 0:
+    supabase_sent = _recent_sales_engine_sends_24h()
+    total_sent = max(sent, supabase_sent or 0)
+    if discovered > 0 and total_sent == 0:
         raise RuntimeError(f"zero successful email sends in rolling 24h with {discovered} discovered/queued lead records")
     pending = state.get("prospect_pool", []) or []
     stuck = [x for x in pending if isinstance(x, dict) and str(x.get("status", "")).upper() in {"PENDING", "READY_FOR_DISPATCH", "SEND_FAILED"}]
-    return f"CRM readable; sends_24h={sent}; discovered_or_queued={discovered}; pending_or_failed_queue={len(stuck)}"
+    telemetry = "unavailable" if supabase_sent is None else str(supabase_sent)
+    return f"CRM readable; sends_24h={total_sent} (CRM={sent}, Supabase={telemetry}); discovered_or_queued={discovered}; pending_or_failed_queue={len(stuck)}"
 
 
 def _check_supabase():
@@ -157,15 +180,14 @@ def _notify(component, error):
                    f"Component: {_safe(component)}. Error: {_safe(error)}. Immediate inspection required.",
         "allowed_mentions": {"parse": ["everyone"]},
     }
-    data = json.dumps(payload).encode("utf-8")
     for hook in hooks:
         try:
-            req = urllib.request.Request(hook, data=data, headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(req, timeout=10) as response:
-                if response.status in (200, 204):
-                    return True
+            status = post_discord_webhook(hook, payload, timeout=10)
+            if 200 <= status < 300:
+                return True
         except Exception as exc:
-            print(f"[WATCHDOG] Discord alert delivery failed: {type(exc).__name__}")
+            status = getattr(exc, "code", None)
+            print(f"[WATCHDOG] Discord alert delivery failed: {type(exc).__name__}" + (f" HTTP {status}" if status else ""))
     return False
 
 

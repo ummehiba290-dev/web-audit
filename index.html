@@ -70,6 +70,7 @@
 
       <form id="auditForm" class="flex flex-col sm:flex-row gap-3 max-w-2xl mx-auto">
         <input type="text" id="domainInput" placeholder="Enter website domain (e.g. yourcompany.com)" required class="flex-grow px-5 py-4 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-base" />
+        <input type="email" id="auditEmail" autocomplete="email" placeholder="Business email (optional)" aria-label="Business email (optional)" class="flex-grow px-4 py-4 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-base" />
         <button type="submit" class="px-8 py-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-base transition whitespace-nowrap shadow-lg">
           Run Free Audit →
         </button>
@@ -337,26 +338,12 @@
         });
       };
       paint();
-      const started = performance.now();
-      try {
-        const response = await fetch(url, { method: 'GET', mode: 'cors', credentials: 'omit', redirect: 'follow', signal: AbortSignal.timeout(4500), headers: { 'Accept': 'text/html' } });
-        const elapsed = Math.round(performance.now() - started);
-        checks[1] = { label: 'TTFB', value: elapsed + ' ms (browser request)', state: elapsed < 800 ? 'pass' : 'fail' };
-        if (!response.ok) throw new Error('Target returned HTTP ' + response.status);
-        const html = await response.text();
-        const doc = new DOMParser().parseFromString(html, 'text/html');
-        const title = (doc.querySelector('title')?.textContent || '').trim();
-        const description = (doc.querySelector('meta[name="description"]')?.content || '').trim();
-        const schema = doc.querySelector('script[type="application/ld+json"]') !== null;
-        checks[2] = { label: 'Page title', value: title ? 'Present' : 'Missing', state: title ? 'pass' : 'fail' };
-        checks[3] = { label: 'Meta description', value: description ? 'Present' : 'Missing', state: description ? 'pass' : 'fail' };
-        checks[4] = { label: 'Schema / JSON-LD', value: schema ? 'Present' : 'Missing', state: schema ? 'pass' : 'fail' };
-      } catch (error) {
-        checks[1] = { label: 'TTFB', value: 'Unavailable (CORS / network)', state: 'pending' };
-        checks[2] = { label: 'Page title', value: 'Unavailable (CORS / network)', state: 'pending' };
-        checks[3] = { label: 'Meta description', value: 'Unavailable (CORS / network)', state: 'pending' };
-        checks[4] = { label: 'Schema / JSON-LD', value: 'Unavailable (CORS / network)', state: 'pending' };
-      }
+      // Do not fetch arbitrary visitor-supplied hosts from the browser.
+      // Keep the fallback honest and avoid leaking visitor IP/referrer context.
+      checks[1] = { label: 'TTFB', value: 'Not measured (safe fallback mode)', state: 'pending' };
+      checks[2] = { label: 'Page title', value: 'Not measured (provider unavailable)', state: 'pending' };
+      checks[3] = { label: 'Meta description', value: 'Not measured (provider unavailable)', state: 'pending' };
+      checks[4] = { label: 'Schema / JSON-LD', value: 'Not measured (provider unavailable)', state: 'pending' };
       paint();
       return checks;
     }
@@ -406,11 +393,47 @@
           (quick.httpStatus ? '. ' + quick.httpStatus : '') +
           '. These are diagnostics, not PageSpeed scores.';
         fallbackMessage.classList.remove('hidden');
+        showFallbackOrderActions(url);
         resultsDashboard.classList.remove('hidden');
         resultsDashboard.scrollIntoView({ behavior: 'smooth' });
       } finally {
         loadingBox.classList.add('hidden');
       }
+    }
+
+    function showFallbackOrderActions(url) {
+      let actions = document.getElementById('fallbackOrderActions');
+      if (!actions) {
+        actions = document.createElement('div');
+        actions.id = 'fallbackOrderActions';
+        actions.className = 'max-w-2xl mx-auto mt-4 flex flex-col sm:flex-row gap-3';
+        document.getElementById('auditFallbackMessage').insertAdjacentElement('afterend', actions);
+      }
+      actions.replaceChildren();
+      const note = document.createElement('p');
+      note.className = 'w-full text-sm text-slate-300';
+      note.textContent = 'PageSpeed is temporarily unavailable. No score is invented; choose a package using this pre-filled website URL.';
+      actions.appendChild(note);
+      const typedEmail = document.getElementById('auditEmail')?.value.trim() || '';
+      const queryEmail = new URLSearchParams(window.location.search).get('email') || '';
+      const validEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+      const safeEmail = validEmail(typedEmail) ? typedEmail : (validEmail(queryEmail) ? queryEmail : '');
+      const addButton = (label, pkg, style) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'px-5 py-3 rounded-xl font-bold text-sm ' + style;
+        button.textContent = label;
+        button.addEventListener('click', () => {
+          document.getElementById('modalDomain').value = url;
+          if (safeEmail) document.getElementById('modalEmail').value = safeEmail;
+          openOrderModal(pkg);
+          document.getElementById('modalDomain').value = url;
+          if (safeEmail) document.getElementById('modalEmail').value = safeEmail;
+        });
+        actions.appendChild(button);
+      };
+      addButton('Choose $199 Core Fix', 'Speed, SEO & Core Vitals Fix ($199)', 'bg-slate-100 text-slate-950');
+      addButton('Explore $499 Modernization', 'Growth & AI Suite ($499)', 'bg-emerald-500 text-slate-950');
     }
 
     auditForm.addEventListener('submit', function(e) {
@@ -421,6 +444,11 @@
     window.addEventListener('DOMContentLoaded', () => {
       const params = new URLSearchParams(window.location.search);
       const siteParam = params.get('url') || params.get('site') || params.get('domain');
+      const emailParam = params.get('email') || '';
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailParam)) {
+        document.getElementById('auditEmail').value = emailParam;
+        document.getElementById('modalEmail').value = emailParam;
+      }
       if (!siteParam) return;
       const validatedUrl = cleanDomainName(siteParam);
       if (!validatedUrl) {

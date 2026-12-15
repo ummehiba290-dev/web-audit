@@ -31,6 +31,16 @@ class WatchdogTests(unittest.TestCase):
         payload = mocked.call_args.args[0].data.decode()
         self.assertIn("@everyone", payload)
         self.assertIn('"everyone"', payload)
+        request = mocked.call_args.args[0]
+        self.assertTrue(request.get_header("User-agent"))
+        self.assertIn("application/json", request.get_header("Content-type"))
+
+    @patch("watchdog._recent_sales_engine_sends_24h", return_value=2)
+    def test_supabase_recent_send_prevents_false_zero_send_alert(self, _mocked):
+        state = {"discovered_domains": ["a.com"], "outreach_attempts": [], "prospect_pool": []}
+        result = watchdog._rolling_send_health(state)
+        self.assertIn("sends_24h=2", result)
+        self.assertIn("Supabase=2", result)
 
 
 if __name__ == "__main__":
