@@ -191,7 +191,7 @@ def queue_has_eligible_compliant_candidate(
 
 
 def process_inbound_replies(commander: EmailCommander, crm_data: dict) -> Dict[str, Any]:
-    raw_replies = commander.fetch_inbound_replies()
+    raw_replies = sorted(commander.fetch_inbound_replies(), key=lambda item: not bool(item.get("is_bounce")))
     processed_ids = set(crm_data.setdefault("processed_reply_ids", []))
     leads_by_email = {lead.get("email", "").lower(): lead for lead in crm_data.get("leads", [])}
     processed_count = 0
