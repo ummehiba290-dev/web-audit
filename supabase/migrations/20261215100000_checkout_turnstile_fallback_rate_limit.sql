@@ -14,7 +14,7 @@ grant all on table public.checkout_rate_limits to service_role;
 
 create or replace function public.consume_checkout_rate_limit(
   p_ip_hash text,
-  p_limit integer default 8,
+  p_limit integer default 20,
   p_window_seconds integer default 900
 )
 returns boolean
