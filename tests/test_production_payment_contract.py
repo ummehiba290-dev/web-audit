@@ -48,11 +48,12 @@ class ProductionPaymentContractTests(unittest.TestCase):
         self.assertRegex(repair, r"order_id\s+not\s+like\s+'SANDBOX-%'")
         self.assertIn("sandbox_order_blocked_by_production_worker", worker)
 
-    def test_live_worker_is_gated_by_explicit_readiness_variable(self):
+    def test_live_worker_runs_on_schedule_after_tests_and_secret_checks(self):
         workflow = (ROOT / ".github" / "workflows" / "fulfillment-worker.yml").read_text(encoding="utf-8")
-        self.assertIn("vars.FULFILLMENT_WORKER_READY == 'true'", workflow)
         self.assertIn("process-paid-orders", workflow)
         self.assertIn("github.event_name == 'schedule'", workflow)
+        self.assertIn("Run fulfillment unit tests", workflow)
+        self.assertIn("Verify required secrets before polling queue", workflow)
 
 
 if __name__ == "__main__":
