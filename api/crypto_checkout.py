@@ -306,7 +306,15 @@ class handler(BaseHTTPRequestHandler):
         except (ValueError, json.JSONDecodeError) as exc:
             _json_response(self, 400, {"ok": False, "status": "BAD_REQUEST", "error": str(exc)})
         except Exception as exc:
-            # Do not log credentials, request bodies, payment addresses, or client data.
+            # Configuration diagnostics name missing variable keys only; never values.
+            message = str(exc)
+            if message.startswith("MISSING_CHECKOUT_CONFIG:"):
+                missing = [item.strip() for item in message.split(":", 1)[1].split(",") if item.strip()]
+                _json_response(self, 503, {"ok": False, "status": "CONFIGURATION_REQUIRED", "error_code": "MISSING_CHECKOUT_CONFIG", "missing_variables": missing})
+                return
+            if message.startswith("LIVE_CHECKOUT_KILL_SWITCH:"):
+                _json_response(self, 503, {"ok": False, "status": "DISABLED", "error_code": "LIVE_CHECKOUT_KILL_SWITCH", "error": "Live checkout is disabled by the emergency kill-switch."})
+                return
             print("[CRYPTO CHECKOUT] Request failed: " + type(exc).__name__)
             _json_response(self, 503, {"ok": False, "status": "SERVICE_UNAVAILABLE", "error": "Payment service temporarily unavailable."})
 
