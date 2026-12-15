@@ -311,7 +311,7 @@ def refresh_us_prospect_evidence(lead: dict) -> dict:
 
     schema_types = set()
     scripts = re.findall(
-        r"<script\\b[^>]*type=[\\\"']application/ld\\+json[\\\"'][^>]*>(.*?)</script\\s*>",
+        r"<script\b[^>]*type=["']application/ld\+json["'][^>]*>(.*?)</script\s*>",
         page, flags=re.I | re.S,
     )
     def walk(value):
