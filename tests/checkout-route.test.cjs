@@ -57,9 +57,9 @@ test('network/configuration failure returns JSON and CORS rather than throwing',
       action: 'create', package: 'CORE_AUDIT_FIX', email: 'a@example.com',
       target_url: 'https://example.com', turnstile_token: 'test-token'
     } }, res);
-    assert.equal(res.statusCode, 500);
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.payload.error_code, 'CHECKOUT_RATE_LIMIT_UNAVAILABLE');
     assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://ummehiba290-dev.github.io');
-    assert.equal(typeof res.payload.error, 'string');
   } finally {
     global.fetch = oldFetch;
     for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
