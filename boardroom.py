@@ -5,8 +5,9 @@ import uuid
 import urllib.parse
 import urllib.request
 import urllib.error
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+from supabase_url import normalize_supabase_base
 from typing import Optional, Dict, Any
 
 AUDITOS_URL = "https://ummehiba290-dev.github.io/web-audit/"
