@@ -50,9 +50,19 @@ def _verified_osm_country(lead: dict) -> str:
         if len(value) != 2:
             return normalise_country(value)
         code = value
-    if not verified or not any(token in source for token in ("openstreetmap", "nominatim", "osm")):
+    if not verified:
         return ""
-    return normalise_country(code)
+    if any(token in source for token in ("openstreetmap", "nominatim", "osm")):
+        return normalise_country(code)
+    # Accept only explicitly implemented first-party US jurisdiction evidence.
+    # TLD hints and unprovenanced country strings remain non-authoritative.
+    if any(token in source for token in (
+        "official_site_jsonld_address_country",
+        "official_site_us_state_zip",
+        "official_site_city_state_target",
+    )):
+        return "united states" if normalise_country(code) in {"united states", "us", "usa"} else ""
+    return ""
 
 
 def _uk_lia_policy_is_operator_approved() -> bool:
