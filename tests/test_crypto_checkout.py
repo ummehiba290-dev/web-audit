@@ -238,7 +238,7 @@ class TestCryptoCheckout(unittest.TestCase):
         self.assertIn("X-Turnstile-Token", handler.sent["Access-Control-Allow-Headers"])
         self.assertIn("Authorization", handler.sent["Access-Control-Allow-Headers"])
 
-    def test_cors_headers_use_wildcard_for_nonmatching_origin(self):
+    def test_cors_headers_do_not_allow_untrusted_or_server_origins(self):
         class FakeHandler:
             headers = {"Origin": "https://untrusted.example"}
             def __init__(self):
@@ -248,7 +248,7 @@ class TestCryptoCheckout(unittest.TestCase):
         handler = FakeHandler()
         with patch.dict("os.environ", {"CHECKOUT_ALLOWED_ORIGIN": "https://ummehiba290-dev.github.io"}, clear=False):
             _cors_headers(handler)
-        self.assertEqual(handler.sent["Access-Control-Allow-Origin"], "*")
+        self.assertNotIn("Access-Control-Allow-Origin", handler.sent)
 
     def test_configured_turnstile_secret_requires_a_token(self):
         with patch.dict("os.environ", {
