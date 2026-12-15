@@ -82,15 +82,25 @@ def _is_excluded_directory_result(domain: str, title: str = "", snippet: str = "
     return any(term in combined for term in EXCLUDED_RESULT_TERMS)
 
 
+def _registrable_domain(host: str) -> str:
+    host = str(host or "").strip().lower().removeprefix("www.").rstrip(".")
+    parts = host.split(".")
+    if len(parts) < 2:
+        return host
+    multi_part_suffixes = {"co.uk", "org.uk", "ac.uk", "com.au", "net.au", "org.au", "co.nz", "com.br", "co.jp"}
+    suffix = ".".join(parts[-2:])
+    return ".".join(parts[-3:]) if suffix in multi_part_suffixes and len(parts) >= 3 else suffix
+
+
 def is_business_email_for_domain(email: str, website_domain: str) -> bool:
-    """Accept company-domain mailboxes; reject free webmail and unrelated domains."""
+    """Accept same-registrable-domain business mailboxes; reject free webmail."""
     if not email or "@" not in email or not website_domain:
         return False
     mailbox_domain = email.rsplit("@", 1)[1].strip().lower().rstrip(".")
     website_domain = website_domain.strip().lower().removeprefix("www.").rstrip(".")
     if mailbox_domain in FREE_EMAIL_DOMAINS:
         return False
-    return mailbox_domain == website_domain or mailbox_domain.endswith("." + website_domain)
+    return _registrable_domain(mailbox_domain) == _registrable_domain(website_domain)
 
 
 SEARCH_ENDPOINT = "https://serpapi.com/search.json"
