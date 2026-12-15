@@ -311,6 +311,7 @@ def main() -> int:
     if final.get("delivery_status") != "DELIVERED" or final.get("delivery_message_id") != message_id:
         raise RuntimeError("Database read-back did not confirm DELIVERED and matching Message-ID.")
 
+    _ACTIVE_ORDER_ID = None
     # Delete only the three specifically identified historical sandbox failures,
     # and only after this fresh synthetic order has been confirmed DELIVERED.
     stale_path = (
@@ -325,7 +326,6 @@ def main() -> int:
         "deleted_rows": deleted_count,
         "non_sandbox_rows_touched": 0,
     })
-    _ACTIVE_ORDER_ID = None
     log("Final database state", final)
     log("RESULT", "PASS — sandbox fulfillment path verified; no production flags were changed.")
     return 0
