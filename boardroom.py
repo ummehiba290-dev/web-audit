@@ -55,18 +55,18 @@ def _supabase_count(table: str, filters: Dict[str, str]) -> Optional[int]:
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not base or not key:
         return None
-    from urllib.parse import urlencode
-    params = {"select": "order_id" if table == "client_orders" else "id"}
-    params.update(filters)
-    url = f"{base}/rest/v1/{table}?{urlencode(params)}"
-    request = urllib.request.Request(
-        url, headers={
-            "apikey": key, "Authorization": "Bearer " + key,
-            "Accept": "application/json", "Prefer": "count=exact",
-            "Range": "0-0",
-        }, method="GET",
-    )
     try:
+        from urllib.parse import urlencode
+        params = {"select": "order_id" if table == "client_orders" else "id"}
+        params.update(filters)
+        url = f"{base}/rest/v1/{table}?{urlencode(params)}"
+        request = urllib.request.Request(
+            url, headers={
+                "apikey": key, "Authorization": "Bearer " + key,
+                "Accept": "application/json", "Prefer": "count=exact",
+                "Range": "0-0",
+            }, method="GET",
+        )
         with urllib.request.urlopen(request, timeout=12) as response:
             content_range = response.headers.get("Content-Range", "")
             if "/" not in content_range:
@@ -74,7 +74,9 @@ def _supabase_count(table: str, filters: Dict[str, str]) -> Optional[int]:
             total = content_range.rsplit("/", 1)[1]
             return int(total) if total.isdigit() else None
     except Exception as exc:
-        print(f"[AUDITOS TELEMETRY] Supabase {table} count unavailable ({type(exc).__name__}).")
+        # Order-count telemetry is optional: network, permission, malformed URL,
+        # and provider errors must never abort the sales cycle or Discord report.
+        print(f"[AUDITOS TELEMETRY] Supabase {table} count unavailable; reporting as unknown ({type(exc).__name__}).")
         return None
 
 
