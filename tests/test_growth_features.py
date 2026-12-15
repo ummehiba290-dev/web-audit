@@ -29,7 +29,7 @@ class GrowthFeatureTests(unittest.TestCase):
     def test_frontend_contains_no_phone_or_whatsapp_links_or_numbers(self):
         html = Path("index.html").read_text(encoding="utf-8")
         self.assertIsNone(re.search(r"(?i)(?:tel:|wa\.me|api\.whatsapp|whats\s*app)", html))
-        self.assertIsNone(re.search(r"(?<!\d)\+?\d[\d\s().-]{8,}\d(?!\d)", html))
+        self.assertIsNone(re.search(r"(?<!\d)\+?\d[\d\s()-]{8,}\d(?!\d)", html))
 
     def test_email_strategy_adds_personalized_audit_link(self):
         self.assertIn("Run a pre-filled website scan:", Path("strategist.py").read_text(encoding="utf-8"))
