@@ -12,10 +12,14 @@ class FrontendSourceTests(unittest.TestCase):
         self.assertNotIn(r"\\s", html)
         self.assertNotIn(r"\\/", html)
 
-    def test_frontend_guard_is_loaded(self):
+    def test_frontend_guard_is_self_contained_and_global_actions_exist(self):
         html = Path("index.html").read_text(encoding="utf-8")
-        self.assertIn('<script src="./app.js" defer></script>', html)
-        self.assertTrue(Path("app.js").is_file())
+        self.assertNotIn('<script src="./app.js" defer></script>', html)
+        self.assertIn("AuditOS frontend anti-freeze guard", html)
+        for name in ("openCheckoutModal", "closeCheckoutModal", "runFreeAudit", "submitCheckoutForm"):
+            self.assertIn("window." + name, html)
+        self.assertIn("runInstantDiagnostic", html)
+        self.assertIn("Schema / JSON-LD", html)
 
 
 if __name__ == "__main__":
