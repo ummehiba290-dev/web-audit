@@ -92,7 +92,6 @@ def _request_json(url, method="GET", payload=None, headers=None, timeout=15):
         details = json.dumps(provider_error, ensure_ascii=False).lower()
         parsed_url = urllib.parse.urlparse(url)
         if (parsed_url.hostname == "api.nowpayments.io" and parsed_url.path == "/v1/invoice"
-                and re.search(r"usdtbsc|bep.?20|bsc", details)
                 and re.search(r"wallet|address|currency|coin|payout|not available|not enabled|not configured|unsupported", details)):
             raise RuntimeError(
                 "NOWPAYMENTS_USDTBSC_NOT_CONFIGURED: NOWPayments cannot create a USDT-BEP20 "
