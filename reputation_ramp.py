@@ -96,6 +96,11 @@ def evaluate_email_ramp(outreach_attempts, leads, now=None):
         1 for item in recent
         if str(item.get("status", "")).upper() in SPAM_COMPLAINT_STATUSES
     )
+    opted_out = sum(
+        1 for lead in (leads or [])
+        if isinstance(lead, dict) and lead.get("status") == "OPTED_OUT"
+        and (_parse_timestamp(lead.get("last_updated")) or cutoff) >= cutoff
+    )
     sent_count = len(sent)
     bounce_rate = bounced / sent_count if sent_count else 0.0
     complaint_rate = complaints / sent_count if sent_count else 0.0
@@ -109,7 +114,9 @@ def evaluate_email_ramp(outreach_attempts, leads, now=None):
         "sent_30d": sent_count,
         "bounced_30d": bounced,
         "spam_complaints_30d": complaints,
+        "opted_out_30d": opted_out,
         "bounce_rate": round(bounce_rate, 4),
+        "opt_out_rate": round(opted_out / sent_count, 4) if sent_count else 0.0,
         "spam_complaint_rate": round(complaint_rate, 4),
         "quality_ok": not circuit_breaker,
         "circuit_breaker_active": circuit_breaker,
