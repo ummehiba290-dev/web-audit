@@ -74,7 +74,11 @@ def _read_json(handler):
 def _build_invoice_payload(price, order_id, callback, description):
     """Return the canonical hosted-invoice payload with USDT-BEP20 explicitly locked."""
     return {
-        "price_amount": str(price),
+        "price_amount": (
+            int(Decimal(str(price)))
+            if Decimal(str(price)) == Decimal(str(price)).to_integral_value()
+            else float(Decimal(str(price)))
+        ),
         "price_currency": "usd",
         "pay_currency": PAYMENT_CURRENCY,
         "ipn_callback_url": callback,
