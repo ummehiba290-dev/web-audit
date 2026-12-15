@@ -19,8 +19,8 @@ create or replace function public.consume_checkout_rate_limit(
 )
 returns boolean
 language plpgsql
-security definer
-set search_path = public, pg_temp
+security invoker
+set search_path = pg_catalog, public
 as $$
 declare
   v_count integer;
