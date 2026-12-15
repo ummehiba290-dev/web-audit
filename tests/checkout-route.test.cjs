@@ -110,3 +110,74 @@ test('synthetic $499 checkout creates pending Supabase order and returns hosted 
     Object.assign(process.env, oldEnv);
   }
 });
+
+test('checkout succeeds without Turnstile secret using honeypot and IP rate limit', async () => {
+  const res = response();
+  const oldFetch = global.fetch;
+  const oldEnv = { ...process.env };
+  delete process.env.TURNSTILE_SECRET_KEY;
+  Object.assign(process.env, {
+    ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true',
+    NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn',
+    CRYPTO_WEBHOOK_URL: 'https://example.com/api/payment-webhook',
+    SUPABASE_URL: 'https://project.supabase.co',
+    SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+  });
+  const calls = [];
+  global.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    let payload = [];
+    if (String(url).includes('/rpc/consume_checkout_rate_limit')) payload = true;
+    else if (String(url).includes('/v1/invoice')) payload = {
+      id: 'invoice-no-turnstile',
+      invoice_url: 'https://nowpayments.io/payment/?iid=invoice-no-turnstile'
+    };
+    return { ok: true, status: 200, async text() { return JSON.stringify(payload); } };
+  };
+  try {
+    await handler({
+      method: 'POST',
+      headers: { 'x-forwarded-for': '203.0.113.25, 10.0.0.1' },
+      body: {
+        action: 'create', package: 'CORE_AUDIT_FIX', email: 'buyer@example.com',
+        target_url: 'https://buyer.example.com', turnstile_token: ''
+      }
+    }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.payload.success, true);
+    assert.equal(res.payload.invoice_url, 'https://nowpayments.io/payment/?iid=invoice-no-turnstile');
+    assert.equal(res.headers['Access-Control-Allow-Origin'], '*');
+    const rateCall = calls.find(call => call.url.includes('/rpc/consume_checkout_rate_limit'));
+    assert.ok(rateCall, 'fallback must consume a durable IP rate-limit slot');
+    const rateArgs = JSON.parse(rateCall.options.body);
+    assert.equal(rateArgs.p_limit, 8);
+    assert.equal(rateArgs.p_window_seconds, 900);
+    assert.match(rateArgs.p_ip_hash, /^[0-9a-f]{64}$/);
+    assert.ok(!rateArgs.p_ip_hash.includes('203.0.113.25'), 'raw IP must not be sent to Supabase');
+    assert.ok(calls.some(call => call.url.includes('/rest/v1/client_orders') && call.options.method === 'POST'));
+    assert.ok(calls.some(call => call.url.includes('/v1/invoice')));
+    assert.ok(!calls.some(call => call.url.includes('challenges.cloudflare.com')));
+  } finally {
+    global.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
+  }
+});
+
+test('checkout fallback rejects a filled honeypot before database or payment calls', async () => {
+  const res = response();
+  const oldFetch = global.fetch;
+  let called = false;
+  global.fetch = async () => { called = true; throw new Error('must not call upstream'); };
+  try {
+    await handler({ method: 'POST', headers: {}, body: {
+      action: 'create', package: 'CORE_AUDIT_FIX', email: 'bot@example.com',
+      target_url: 'https://example.com', website: 'spam'
+    } }, res);
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.headers['Access-Control-Allow-Origin'], '*');
+    assert.equal(called, false);
+  } finally {
+    global.fetch = oldFetch;
+  }
+});
