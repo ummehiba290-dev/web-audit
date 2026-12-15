@@ -43,5 +43,77 @@ class WatchdogTests(unittest.TestCase):
         self.assertIn("Supabase=2", result)
 
 
+    @patch("watchdog.urllib.request.urlopen")
+    def test_checkout_check_runs_options_and_both_safe_preflights(self, mocked):
+        import json
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        class Response:
+            def __init__(self, status, payload=b"", headers=None):
+                self.status = status
+                self._payload = payload
+                self.headers = headers or {}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, _limit=-1): return self._payload
+
+        origin = "https://ummehiba290-dev.github.io"
+        def preflight(amount):
+            return json.dumps({
+                "success": True, "mode": "SAFE_PREFLIGHT", "chargeable": False,
+                "order_created": False, "nowpayments_called": False,
+                "package": {"valid": True, "amount_usd": amount},
+                "readiness": {"live_checkout_enabled": True, "fulfillment_worker_ready": True},
+            }).encode()
+        mocked.side_effect = [
+            Response(200, headers={"Access-Control-Allow-Origin": origin,
+                                   "Access-Control-Allow-Methods": "POST, OPTIONS"}),
+            Response(200, preflight(199), {"Access-Control-Allow-Origin": origin}),
+            Response(200, preflight(499), {"Access-Control-Allow-Origin": origin}),
+        ]
+        output = StringIO()
+        with patch.dict("os.environ", {
+            "AUDITOS_CHECKOUT_API": "https://web-audit-pi.vercel.app/api/create-order",
+            "AUDITOS_SITE_ORIGIN": origin,
+        }), redirect_stdout(output):
+            result = watchdog._check_checkout()
+        self.assertIn("199=$199 HTTP 200 SAFE_PREFLIGHT", result)
+        self.assertIn("499=$499 HTTP 200 SAFE_PREFLIGHT", result)
+        self.assertEqual(mocked.call_count, 3)
+        options_req = mocked.call_args_list[0].args[0]
+        self.assertEqual(options_req.get_method(), "OPTIONS")
+        for call, expected in zip(mocked.call_args_list[1:], ("199", "499")):
+            request = call.args[0]
+            self.assertEqual(request.get_method(), "POST")
+            self.assertEqual(json.loads(request.data), {"action": "preflight", "package": expected})
+        self.assertIn("POST package=199 HTTP 200", output.getvalue())
+        self.assertIn("POST package=499 HTTP 200", output.getvalue())
+
+    @patch("watchdog.urllib.request.urlopen")
+    def test_checkout_check_rejects_chargeable_preflight_response(self, mocked):
+        import json
+        class Response:
+            status = 200
+            headers = {"Access-Control-Allow-Origin": "https://ummehiba290-dev.github.io",
+                       "Access-Control-Allow-Methods": "POST, OPTIONS"}
+            def __init__(self, payload=b""): self.payload = payload
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, _limit=-1): return self.payload
+        mocked.side_effect = [
+            Response(),
+            Response(json.dumps({
+                "success": True, "chargeable": True, "order_created": False,
+                "nowpayments_called": False, "package": {"valid": True, "amount_usd": 199},
+            }).encode()),
+        ]
+        with patch.dict("os.environ", {
+            "AUDITOS_CHECKOUT_API": "https://web-audit-pi.vercel.app/api/create-order",
+            "AUDITOS_SITE_ORIGIN": "https://ummehiba290-dev.github.io",
+        }), self.assertRaisesRegex(RuntimeError, "preflight failed"):
+            watchdog._check_checkout()
+
+
 if __name__ == "__main__":
     unittest.main()

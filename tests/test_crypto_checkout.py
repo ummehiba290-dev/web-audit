@@ -4,7 +4,7 @@ import unittest
 from decimal import Decimal
 from unittest.mock import patch
 
-from api.crypto_checkout import _build_invoice_payload, _cors_headers, _is_usdtbsc_wallet_configuration_error, _verify_turnstile
+from api.crypto_checkout import _build_invoice_payload, _cors_headers, _is_usdtbsc_wallet_configuration_error, _verify_turnstile, _process_ipn
 
 from crypto_checkout import (
     PAYMENT_CURRENCY,
@@ -114,6 +114,85 @@ class TestCryptoCheckout(unittest.TestCase):
         self.assertEqual(validate_finished_payment(order, payment)[1], "order_id_mismatch")
 
 
+    def test_finished_signed_ipn_marks_paid_through_canonical_rpc(self):
+        order_id = "123e4567-e89b-12d3-a456-426614174000"
+        verified = {
+            "payment_id": "12345",
+            "payment_status": "finished",
+            "order_id": order_id,
+            "pay_currency": "usdtbsc",
+            "price_currency": "usd",
+            "price_amount": "199.00",
+            "pay_amount": "199.00",
+            "actually_paid": "199.00",
+            "payin_hash": "0x" + "a" * 64,
+        }
+        calls = []
+
+        def fake_supabase(method, resource, payload=None, query=""):
+            calls.append((method, resource, payload, query))
+            if method == "GET":
+                return [{
+                    "order_id": order_id, "amount_usd": "199.00",
+                    "package_type": "CORE_AUDIT_FIX", "pay_currency": "usdtbsc",
+                    "payment_status": "WAITING", "provider_payment_id": None,
+                }]
+            if resource == "rpc/mark_client_order_paid":
+                return {"ok": True, "already_processed": False, "order_id": order_id}
+            raise AssertionError("Unexpected Supabase request")
+
+        with patch.dict("os.environ", {
+            "NOWPAYMENTS_IPN_SECRET": "test-ipn-secret",
+            "NOWPAYMENTS_API_KEY": "test-nowpayments-key",
+        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
+             patch("api.crypto_checkout._request_json", return_value=verified), \
+             patch("api.crypto_checkout._supabase", side_effect=fake_supabase), \
+             patch("api.crypto_checkout._send_verified_payment_alert") as alert:
+            result = _process_ipn({"payment_id": "12345"}, "valid-signature")
+
+        self.assertEqual(result, {"ok": True, "status": "PAID_VERIFIED", "order_id": order_id})
+        rpc = [call for call in calls if call[1] == "rpc/mark_client_order_paid"]
+        self.assertEqual(len(rpc), 1)
+        self.assertEqual(rpc[0][2], {
+            "p_order_id": order_id, "p_payment_id": "12345",
+            "p_txid": "0x" + "a" * 64,
+        })
+        alert.assert_called_once()
+
+    def test_confirmed_ipn_is_not_marked_paid_until_provider_status_is_finished(self):
+        order_id = "123e4567-e89b-12d3-a456-426614174000"
+        verified = {
+            "payment_id": "12345", "payment_status": "confirmed",
+            "order_id": order_id, "pay_currency": "usdtbsc",
+            "price_currency": "usd", "price_amount": "199.00",
+            "pay_amount": "199.00", "actually_paid": "199.00",
+            "payin_hash": "0x" + "b" * 64,
+        }
+        calls = []
+
+        def fake_supabase(method, resource, payload=None, query=""):
+            calls.append((method, resource, payload, query))
+            if method == "GET":
+                return [{
+                    "order_id": order_id, "amount_usd": "199.00",
+                    "package_type": "CORE_AUDIT_FIX", "pay_currency": "usdtbsc",
+                    "payment_status": "WAITING", "provider_payment_id": None,
+                }]
+            raise AssertionError("Confirmed payment must not invoke a paid RPC")
+
+        with patch.dict("os.environ", {
+            "NOWPAYMENTS_IPN_SECRET": "test-ipn-secret",
+            "NOWPAYMENTS_API_KEY": "test-nowpayments-key",
+        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
+             patch("api.crypto_checkout._request_json", return_value=verified), \
+             patch("api.crypto_checkout._supabase", side_effect=fake_supabase), \
+             patch("api.crypto_checkout._send_verified_payment_alert") as alert:
+            result = _process_ipn({"payment_id": "12345"}, "valid-signature")
+
+        self.assertEqual(result, {"ok": True, "status": "PENDING"})
+        self.assertFalse(any(call[1] == "rpc/mark_client_order_paid" for call in calls))
+        alert.assert_not_called()
+
     def test_turnstile_missing_secret_only_bypasses_explicit_nonproduction_test_mode(self):
         with patch.dict("os.environ", {
             "TURNSTILE_SECRET_KEY": "",
@@ -159,7 +238,7 @@ class TestCryptoCheckout(unittest.TestCase):
         self.assertIn("X-Turnstile-Token", handler.sent["Access-Control-Allow-Headers"])
         self.assertIn("Authorization", handler.sent["Access-Control-Allow-Headers"])
 
-    def test_cors_headers_use_wildcard_for_nonmatching_origin(self):
+    def test_cors_headers_do_not_allow_untrusted_or_server_origins(self):
         class FakeHandler:
             headers = {"Origin": "https://untrusted.example"}
             def __init__(self):
@@ -169,7 +248,7 @@ class TestCryptoCheckout(unittest.TestCase):
         handler = FakeHandler()
         with patch.dict("os.environ", {"CHECKOUT_ALLOWED_ORIGIN": "https://ummehiba290-dev.github.io"}, clear=False):
             _cors_headers(handler)
-        self.assertEqual(handler.sent["Access-Control-Allow-Origin"], "*")
+        self.assertNotIn("Access-Control-Allow-Origin", handler.sent)
 
     def test_configured_turnstile_secret_requires_a_token(self):
         with patch.dict("os.environ", {

@@ -16,29 +16,29 @@ function response() {
   };
 }
 
-test('OPTIONS returns 200 with wildcard CORS headers', async () => {
+test('OPTIONS returns 200 with canonical production CORS headers', async () => {
   const res = response();
-  await handler({ method: 'OPTIONS', headers: {} }, res);
+  await handler({ method: 'OPTIONS', headers: { origin: 'https://ummehiba290-dev.github.io' } }, res);
   assert.equal(res.statusCode, 200);
-  assert.equal(res.headers['Access-Control-Allow-Origin'], '*');
+  assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://ummehiba290-dev.github.io');
   assert.match(res.headers['Access-Control-Allow-Headers'], /Content-Type/);
 });
 
 test('invalid package returns JSON 400 with CORS', async () => {
   const res = response();
-  await handler({ method: 'POST', headers: {}, body: {
+  await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
     action: 'create', package: 'FREE', email: 'a@example.com', target_url: 'example.com'
   } }, res);
   assert.equal(res.statusCode, 400);
   assert.match(res.payload.error, /Unknown package/);
-  assert.equal(res.headers['Access-Control-Allow-Origin'], '*');
+  assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://ummehiba290-dev.github.io');
 });
 
 test('non-POST method returns JSON 405 with CORS', async () => {
   const res = response();
-  await handler({ method: 'GET', headers: {} }, res);
+  await handler({ method: 'GET', headers: { origin: 'https://ummehiba290-dev.github.io' } }, res);
   assert.equal(res.statusCode, 405);
-  assert.equal(res.headers['Access-Control-Allow-Origin'], '*');
+  assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://ummehiba290-dev.github.io');
 });
 
 test('network/configuration failure returns JSON and CORS rather than throwing', async () => {
@@ -53,13 +53,13 @@ test('network/configuration failure returns JSON and CORS rather than throwing',
     SUPABASE_URL: 'https://project.supabase.co/rest/v1/rest/v1///', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
   });
   try {
-    await handler({ method: 'POST', headers: {}, body: {
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.26' }, body: {
       action: 'create', package: 'CORE_AUDIT_FIX', email: 'a@example.com',
       target_url: 'https://example.com', turnstile_token: 'test-token'
     } }, res);
-    assert.equal(res.statusCode, 500);
-    assert.equal(res.headers['Access-Control-Allow-Origin'], '*');
-    assert.equal(typeof res.payload.error, 'string');
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.payload.error_code, 'CHECKOUT_RATE_LIMIT_UNAVAILABLE');
+    assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://ummehiba290-dev.github.io');
   } finally {
     global.fetch = oldFetch;
     for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
@@ -87,7 +87,7 @@ test('synthetic $499 checkout creates pending Supabase order and returns hosted 
     return { ok: true, status: 200, async text() { return JSON.stringify(payload); } };
   };
   try {
-    await handler({ method: 'POST', headers: {}, body: {
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
       action: 'create', package: 'GROWTH_SUITE', email: 'client@example.com',
       target_url: 'https://client.example.com', turnstile_token: 'valid-test-token'
     } }, res);
@@ -105,7 +105,7 @@ test('synthetic $499 checkout creates pending Supabase order and returns hosted 
     assert.equal(order.amount_usd, '499.00');
     assert.equal(order.payment_status, 'PENDING');
     assert.ok(calls.some(call => call.url.includes('/rest/v1/client_orders?order_id=eq.') && call.options.method === 'PATCH'));
-    assert.equal(res.headers['Access-Control-Allow-Origin'], '*');
+    assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://ummehiba290-dev.github.io');
   } finally {
     global.fetch = oldFetch;
     for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
@@ -139,7 +139,7 @@ test('checkout succeeds without Turnstile secret using honeypot and IP rate limi
   try {
     await handler({
       method: 'POST',
-      headers: { 'x-forwarded-for': '203.0.113.25, 10.0.0.1' },
+      headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.25, 10.0.0.1' },
       body: {
         action: 'create', package: 'CORE_AUDIT_FIX', email: 'buyer@example.com',
         target_url: 'https://buyer.example.com', turnstile_token: ''
@@ -148,7 +148,7 @@ test('checkout succeeds without Turnstile secret using honeypot and IP rate limi
     assert.equal(res.statusCode, 200);
     assert.equal(res.payload.success, true);
     assert.equal(res.payload.invoice_url, 'https://nowpayments.io/payment/?iid=invoice-no-turnstile');
-    assert.equal(res.headers['Access-Control-Allow-Origin'], '*');
+    assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://ummehiba290-dev.github.io');
     const rateCall = calls.find(call => call.url.includes('/rpc/consume_checkout_rate_limit'));
     assert.ok(rateCall, 'fallback must consume a durable IP rate-limit slot');
     const rateArgs = JSON.parse(rateCall.options.body);
@@ -166,18 +166,53 @@ test('checkout succeeds without Turnstile secret using honeypot and IP rate limi
   }
 });
 
+test('rate-limit RPC outage fails closed and never creates a payment invoice', async () => {
+  const oldEnv = { ...process.env }, oldFetch = global.fetch;
+  Object.assign(process.env, {
+    ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true',
+    TURNSTILE_SECRET_KEY: '', NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn',
+    CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook',
+    SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+  });
+  const calls = [];
+  global.fetch = async (url, options={}) => {
+    calls.push(String(url));
+    if (String(url).includes('/rpc/consume_checkout_rate_limit')) {
+      return { ok: false, status: 503, async text() { return '{"message":"RPC unavailable"}'; } };
+    }
+    throw new Error('unexpected upstream call');
+  };
+  try {
+    const res = response();
+    await handler({ method: 'POST', headers: {
+      origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.25'
+    }, body: {
+      action: 'create', package: 'CORE_AUDIT_FIX', email: 'buyer@example.com',
+      target_url: 'https://buyer.example.com'
+    } }, res);
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.payload.error_code, 'CHECKOUT_RATE_LIMIT_UNAVAILABLE');
+    assert.ok(calls.some(url => url.includes('/rpc/consume_checkout_rate_limit')));
+    assert.ok(!calls.some(url => url.includes('nowpayments')));
+  } finally {
+    global.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
+  }
+});
+
 test('checkout fallback rejects a filled honeypot before database or payment calls', async () => {
   const res = response();
   const oldFetch = global.fetch;
   let called = false;
   global.fetch = async () => { called = true; throw new Error('must not call upstream'); };
   try {
-    await handler({ method: 'POST', headers: {}, body: {
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
       action: 'create', package: 'CORE_AUDIT_FIX', email: 'bot@example.com',
       target_url: 'https://example.com', website: 'spam'
     } }, res);
     assert.equal(res.statusCode, 400);
-    assert.equal(res.headers['Access-Control-Allow-Origin'], '*');
+    assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://ummehiba290-dev.github.io');
     assert.equal(called, false);
   } finally {
     global.fetch = oldFetch;
@@ -205,7 +240,7 @@ test('synthetic $199 checkout creates pending Supabase order and returns hosted 
     return { ok: true, status: 200, async text() { return JSON.stringify(payload); } };
   };
   try {
-    await handler({ method: 'POST', headers: {}, body: {
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
       action: 'create', package: 'CORE_AUDIT_FIX', email: 'client@example.com',
       target_url: 'https://client.example.com', turnstile_token: 'valid-test-token'
     } }, res);
@@ -240,7 +275,7 @@ test('upstream Supabase error is returned as structured JSON instead of an unhan
     return { ok: false, status: 400, async text() { return '{"code":"PGRST204","message":"Column not found"}'; } };
   };
   try {
-    await handler({ method: 'POST', headers: {}, body: {
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
       action: 'create', package: 'CORE_AUDIT_FIX', email: 'client@example.com',
       target_url: 'https://client.example.com', turnstile_token: 'valid-test-token'
     } }, res);
@@ -278,7 +313,7 @@ test('NOWPayments upstream failure is returned with provider status and response
     return { ok: true, status: 200, async text() { return '[]'; } };
   };
   try {
-    await handler({ method: 'POST', headers: {}, body: {
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
       action: 'create', package: 'GROWTH_SUITE', email: 'client@example.com',
       target_url: 'https://client.example.com', turnstile_token: 'valid-test-token'
     } }, res);
@@ -296,19 +331,144 @@ test('NOWPayments upstream failure is returned with provider status and response
 });
 
 
+test('disallowed browser origins are rejected without an allow-origin header', async () => {
+  const res = response();
+  await handler({ method: 'OPTIONS', headers: { origin: 'https://attacker.example' } }, res);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.headers['Access-Control-Allow-Origin'], undefined);
+});
+
+test('live create is blocked when either production safety gate is disabled', async () => {
+  const oldEnv = { ...process.env };
+  const oldFetch = global.fetch;
+  let called = false;
+  Object.assign(process.env, {
+    ENABLE_LIVE_CHECKOUT: 'false', FULFILLMENT_WORKER_READY: 'true',
+    SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+    NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn',
+    CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook',
+  });
+  global.fetch = async () => { called = true; throw new Error('must not call upstream'); };
+  try {
+    const res = response();
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
+      action: 'create', package: 'CORE_AUDIT_FIX', email: 'buyer@example.com',
+      target_url: 'https://buyer.example.com'
+    } }, res);
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.payload.error_code, 'LIVE_CHECKOUT_DISABLED');
+    assert.equal(called, false);
+  } finally {
+    global.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
+  }
+});
+
+test('safe preflight reports disabled production gates without creating an invoice', async () => {
+  const oldEnv = { ...process.env }, oldFetch = global.fetch;
+  Object.assign(process.env, {
+    SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+    NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn',
+    CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook',
+    ENABLE_LIVE_CHECKOUT: 'false', FULFILLMENT_WORKER_READY: 'false',
+  });
+  global.fetch = async () => ({ ok: true, status: 200, async text() { return 'true'; } });
+  try {
+    for (const pkg of ['CORE_AUDIT_FIX', 'GROWTH_SUITE']) {
+      const res = response();
+      await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: { action: 'preflight', package: pkg } }, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.payload.success, false);
+      assert.equal(res.payload.readiness.live_checkout_enabled, false);
+      assert.equal(res.payload.readiness.fulfillment_worker_ready, false);
+      assert.equal(res.payload.chargeable, false);
+    }
+  } finally {
+    global.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
+  }
+});
+
 test('safe preflight validates $199/$499 packages and never creates orders or invoices', async () => {
   const oldFetch = global.fetch; const oldEnv = { ...process.env }; const calls = [];
-  Object.assign(process.env, { SUPABASE_URL: 'https://project.supabase.co/rest/v1/', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role', ENABLE_LIVE_CHECKOUT: 'false', FULFILLMENT_WORKER_READY: 'false' });
+  Object.assign(process.env, { SUPABASE_URL: 'https://project.supabase.co/rest/v1/', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role', NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn', CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook', ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true' });
   global.fetch = async (url, options={}) => { calls.push({url:String(url),options}); return {ok:true,status:200,async text(){return 'true';}}; };
   try {
-    for (const [pkg,amount] of [['CORE_AUDIT_FIX',199],['GROWTH_SUITE',499]]) {
-      const res=response(); await handler({method:'POST',headers:{},body:{action:'preflight',package:pkg}},res);
+    for (const [pkg,amount] of [['199',199],['499',499]]) {
+      const res=response(); await handler({method:'POST',headers:{origin:'https://ummehiba290-dev.github.io'},body:{action:'preflight',package:pkg}},res);
       assert.equal(res.statusCode,200); assert.equal(res.payload.package.valid,true); assert.equal(res.payload.package.amount_usd,amount);
       assert.equal(res.payload.chargeable,false); assert.equal(res.payload.order_created,false); assert.equal(res.payload.nowpayments_called,false);
       assert.equal(res.payload.supabase.consume_checkout_rate_limit,true);
     }
     assert.equal(calls.length,2);
     assert.ok(calls.every(x=>x.url==='https://project.supabase.co/rest/v1/rpc/consume_checkout_rate_limit'));
+    assert.equal(calls.every(x=>x.options.method==='POST'), true);
     assert.ok(!calls.some(x=>x.url.includes('client_orders') || x.url.includes('nowpayments')));
   } finally { global.fetch=oldFetch; for(const k of Object.keys(process.env)) if(!(k in oldEnv)) delete process.env[k]; Object.assign(process.env,oldEnv); }
+});
+
+test('unset checkout kill-switches default enabled when core credentials are present', async () => {
+  const oldEnv = { ...process.env }, oldFetch = global.fetch;
+  for (const key of ['ENABLE_LIVE_CHECKOUT', 'FULFILLMENT_WORKER_READY']) delete process.env[key];
+  Object.assign(process.env, {
+    SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+    NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn',
+    CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook',
+  });
+  global.fetch = async () => ({ ok: true, status: 200, async text() { return 'true'; } });
+  try {
+    for (const pkg of ['199', '499']) {
+      const res = response();
+      await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' },
+        body: { action: 'preflight', package: pkg } }, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.payload.success, true);
+      assert.equal(res.payload.package.valid, true);
+      assert.equal(res.payload.readiness.live_checkout_enabled, true);
+      assert.equal(res.payload.readiness.fulfillment_worker_ready, true);
+      assert.equal(res.payload.chargeable, false);
+      assert.equal(res.payload.order_created, false);
+      assert.equal(res.payload.nowpayments_called, false);
+    }
+  } finally {
+    global.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
+  }
+});
+
+test('explicit false-like values remain emergency checkout kill-switches', async () => {
+  const oldEnv = { ...process.env }, oldFetch = global.fetch;
+  Object.assign(process.env, {
+    SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+    NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn',
+    CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook',
+  });
+  global.fetch = async () => ({ ok: true, status: 200, async text() { return 'true'; } });
+  try {
+    for (const [flag, value, expected] of [
+      ['ENABLE_LIVE_CHECKOUT', 'false', 'LIVE_CHECKOUT_DISABLED'],
+      ['ENABLE_LIVE_CHECKOUT', '0', 'LIVE_CHECKOUT_DISABLED'],
+      ['ENABLE_LIVE_CHECKOUT', 'no', 'LIVE_CHECKOUT_DISABLED'],
+      ['FULFILLMENT_WORKER_READY', 'false', 'FULFILLMENT_NOT_READY'],
+      ['FULFILLMENT_WORKER_READY', '0', 'FULFILLMENT_NOT_READY'],
+      ['FULFILLMENT_WORKER_READY', 'no', 'FULFILLMENT_NOT_READY'],
+    ]) {
+      delete process.env.ENABLE_LIVE_CHECKOUT;
+      delete process.env.FULFILLMENT_WORKER_READY;
+      process.env[flag] = value;
+      const res = response();
+      await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' },
+        body: { action: 'create', package: 'CORE_AUDIT_FIX', email: 'buyer@example.com',
+          target_url: 'https://buyer.example.com' } }, res);
+      assert.equal(res.statusCode, 503);
+      assert.equal(res.payload.error_code, expected);
+    }
+  } finally {
+    global.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
+  }
 });

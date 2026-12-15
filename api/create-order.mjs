@@ -9,6 +9,7 @@ const ALLOWED_PACKAGES = Object.freeze({
 });
 const PAYMENT_CURRENCY = 'usdtbsc';
 const MAX_BODY_BYTES = 16000;
+const ALLOWED_ORIGINS = new Set(['https://ummehiba290-dev.github.io']);
 
 // Keep the invoice request deterministic: the customer must pay USDT on BNB Smart Chain.
 function buildInvoicePayload(amount, orderId, callback, description) {
@@ -29,17 +30,18 @@ function isUsdtBscWalletConfigurationError(error) {
   return /(?:usdtbsc|bep.?20|payout.?wallet|wallet).{0,100}(?:not configured|not set|missing|unsupported|invalid)|(?:not configured|not set|missing|unsupported|invalid).{0,100}(?:usdtbsc|bep.?20|payout.?wallet|wallet)/i.test(detail);
 }
 
-function cors(res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+function cors(res, origin = '') {
+  const allowed = !origin || ALLOWED_ORIGINS.has(origin);
+  if (origin && allowed) res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Turnstile-Token, Authorization, X-Nowpayments-Sig');
   res.setHeader('Access-Control-Max-Age', '600');
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Vary', 'Origin');
+  return allowed;
 }
 
 function reply(res, status, payload) {
-  cors(res);
   return res.status(status).json(payload);
 }
 
@@ -110,33 +112,52 @@ async function fetchJson(url, options = {}) {
   }
 }
 
-async function verifyTurnstile(token, remoteIp) {
-  const secret = String(process.env.TURNSTILE_SECRET_KEY || '').trim();
-  const siteKey = String(process.env.TURNSTILE_SITE_KEY || '').trim();
-  if (!secret || !siteKey || siteKey.startsWith('REPLACE_')) {
-    // Graceful degradation: honeypot is checked by validatePayload(), and a
-    // durable Supabase RPC enforces an IP-scoped rolling-window limit.
-    // Hash the IP with the server-only service key; never persist raw IPs.
-    if (!remoteIp) throw Object.assign(new Error('Unable to verify the client network. Please retry.'), { statusCode: 503 });
-    const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-    if (!serviceKey) throw Object.assign(new Error('Checkout rate-limit service is not configured.'), { statusCode: 503 });
-    const ipHash = createHash('sha256').update(serviceKey).update(':').update(remoteIp).digest('hex');
-    const allowed = await supabaseRequest('POST', 'rpc/consume_checkout_rate_limit', {
+// Turnstile fallback never bypasses abuse controls: it must consume the
+// durable per-IP slot before any order or invoice side effect.
+async function consumeCheckoutRateLimit(remoteIp) {
+  if (!remoteIp) throw Object.assign(new Error('Unable to verify the client network. Please retry.'), {
+    statusCode: 503, code: 'CHECKOUT_RATE_LIMIT_UNAVAILABLE',
+  });
+  const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!serviceKey) throw Object.assign(new Error('Checkout rate-limit service is not configured.'), {
+    statusCode: 503, code: 'CHECKOUT_RATE_LIMIT_UNAVAILABLE',
+  });
+  const ipHash = createHash('sha256').update(serviceKey).update(':').update(remoteIp).digest('hex');
+  let allowed;
+  try {
+    allowed = await supabaseRequest('POST', 'rpc/consume_checkout_rate_limit', {
       p_ip_hash: ipHash,
       p_limit: 20,
       p_window_seconds: 900,
     });
-    if (allowed !== true) throw Object.assign(new Error('Too many checkout attempts from this network. Please wait 15 minutes and retry.'), { statusCode: 429 });
-    return;
+  } catch (_) {
+    // Fail closed if the abuse-control service is unavailable; never issue an
+    // unmetered invoice when both Turnstile and the durable limiter are down.
+    throw Object.assign(new Error('Checkout rate-limit service is temporarily unavailable. Please retry.'), {
+      statusCode: 503, code: 'CHECKOUT_RATE_LIMIT_UNAVAILABLE',
+    });
   }
-  if (!token) throw Object.assign(new Error('Please complete the security check and try again.'), { statusCode: 403 });
+  if (allowed !== true) throw Object.assign(new Error('Too many checkout attempts from this network. Please wait 15 minutes and retry.'), { statusCode: 429 });
+}
+
+async function verifyTurnstile(token, remoteIp) {
+  const secret = String(process.env.TURNSTILE_SECRET_KEY || '').trim();
+  // No configured secret or no browser token: use the durable IP limiter.
+  // An explicitly invalid token remains a hard 403, not a fallback bypass.
+  if (!secret || !token) return consumeCheckoutRateLimit(remoteIp);
   const form = new URLSearchParams({ secret, response: token });
   if (remoteIp) form.set('remoteip', remoteIp);
-  const result = await fetchJson('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
+  let result;
+  try {
+    result = await fetchJson('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    });
+  } catch (_) {
+    // Cloudflare outage is handled by the same durable rate limiter.
+    return consumeCheckoutRateLimit(remoteIp);
+  }
   if (!result.success) throw Object.assign(new Error('Security verification failed. Please retry.'), { statusCode: 403 });
 }
 
@@ -161,7 +182,8 @@ async function supabaseRequest(method, table, payload, query = '') {
 }
 
 export default async function handler(req, res) {
-  cors(res);
+  const origin = String(req.headers?.origin || req.headers?.Origin || '').trim();
+  if (!cors(res, origin)) return reply(res, 403, { success: false, error: 'Origin is not allowed.' });
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return reply(res, 405, { success: false, error: 'Method not allowed. Use POST.' });
 
@@ -169,14 +191,32 @@ export default async function handler(req, res) {
   try {
     const body = parseBody(req);
     if (body.action === 'preflight') {
-      const packageCode = String(body.package || '').trim().toUpperCase();
+      const requestedPackage = String(body.package || '').trim().toUpperCase();
+      const packageCode = requestedPackage === '199' ? 'CORE_AUDIT_FIX' :
+        requestedPackage === '499' ? 'GROWTH_SUITE' : requestedPackage;
       const packageValid = Object.prototype.hasOwnProperty.call(ALLOWED_PACKAGES, packageCode);
+      const turnstileSecret = Boolean(String(process.env.TURNSTILE_SECRET_KEY || '').trim());
+      const turnstileSiteKey = String(process.env.TURNSTILE_SITE_KEY || '').trim();
+      const coreCredentialsReady = Boolean(
+        String(process.env.NOWPAYMENTS_API_KEY || '').trim() &&
+        String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim() &&
+        normalizeSupabaseBase(process.env.SUPABASE_URL) &&
+        String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
+      );
+      const explicitlyDisabled = (name) => ['false', '0', 'no'].includes(
+        String(process.env[name] || '').trim().toLowerCase()
+      );
       const readiness = {
         nowpayments_api_key: Boolean(String(process.env.NOWPAYMENTS_API_KEY || '').trim()),
         nowpayments_ipn_secret: Boolean(String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim()),
         crypto_webhook_url: /^https:\/\//i.test(String(process.env.CRYPTOWEBHOOK_URL || process.env.CRYPTO_WEBHOOK_URL || 'https://web-audit-pi.vercel.app/api/payment-webhook').trim()),
         supabase_url: Boolean(normalizeSupabaseBase(process.env.SUPABASE_URL)),
         supabase_service_role_key: Boolean(String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()),
+        live_checkout_enabled: coreCredentialsReady && !explicitlyDisabled('ENABLE_LIVE_CHECKOUT'),
+        fulfillment_worker_ready: coreCredentialsReady && !explicitlyDisabled('FULFILLMENT_WORKER_READY'),
+        turnstile_secret_key: turnstileSecret,
+        turnstile_site_key: Boolean(turnstileSiteKey && !turnstileSiteKey.startsWith('REPLACE_')),
+        turnstile_fallback: !turnstileSecret || !turnstileSiteKey || turnstileSiteKey.startsWith('REPLACE_'),
       };
       readiness.missing_variables = [];
       if (!readiness.nowpayments_api_key) readiness.missing_variables.push('NOWPAYMENTS_API_KEY');
@@ -192,8 +232,10 @@ export default async function handler(req, res) {
         });
         supabaseRpc = result === true;
       }
+      const requiredReady = coreCredentialsReady && readiness.crypto_webhook_url &&
+        readiness.live_checkout_enabled && readiness.fulfillment_worker_ready;
       return reply(res, 200, {
-        success: packageValid && supabaseRpc,
+        success: packageValid && supabaseRpc && requiredReady,
         mode: 'SAFE_PREFLIGHT', chargeable: false, order_created: false, nowpayments_called: false,
         package: { code: packageCode, amount_usd: packageValid ? ALLOWED_PACKAGES[packageCode] : null, valid: packageValid },
         supabase: { connectivity: supabaseRpc, consume_checkout_rate_limit: supabaseRpc },
@@ -202,7 +244,15 @@ export default async function handler(req, res) {
     }
     if (body.action !== 'create') throw Object.assign(new Error('Unsupported checkout action.'), { statusCode: 400 });
     const values = validatePayload(body);
-
+    const explicitlyDisabled = (name) => ['false', '0', 'no'].includes(
+      String(process.env[name] || '').trim().toLowerCase()
+    );
+    if (explicitlyDisabled('ENABLE_LIVE_CHECKOUT')) {
+      throw Object.assign(new Error('Live checkout is disabled by the emergency kill-switch.'), { statusCode: 503, code: 'LIVE_CHECKOUT_DISABLED' });
+    }
+    if (explicitlyDisabled('FULFILLMENT_WORKER_READY')) {
+      throw Object.assign(new Error('Fulfillment is explicitly marked not ready; live checkout is paused.'), { statusCode: 503, code: 'FULFILLMENT_NOT_READY' });
+    }
     const apiKey = String(process.env.NOWPAYMENTS_API_KEY || '').trim();
     const ipnSecret = String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim();
     const callback = String(process.env.CRYPTOWEBHOOK_URL || process.env.CRYPTO_WEBHOOK_URL || 'https://web-audit-pi.vercel.app/api/payment-webhook').trim();

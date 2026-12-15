@@ -30,6 +30,19 @@ class TestProductionPreflight(unittest.TestCase):
         self.assertEqual(normalise_country("PK"), "pakistan")
         self.assertEqual(supported, {"united states", "canada", "united kingdom", "pakistan", "australia", "united arab emirates", "germany", "france", "singapore", "saudi arabia", "new zealand"})
 
+    def test_production_workflow_checks_gmail_and_crm_before_dispatch(self):
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github" / "workflows" / "agency.yml").read_text(encoding="utf-8")
+        preflight_step = workflow.index("Run Production Safety Preflight Before Any Live Action")
+        dispatch_step = workflow.index("Execute Autonomous Sales Cycle")
+        self.assertLess(preflight_step, dispatch_step)
+        preflight_block = workflow[preflight_step:dispatch_step]
+        for secret in ("GMAIL_USER", "GMAIL_APP_PASSWORD", "CRM_ENCRYPTION_KEY"):
+            self.assertIn(secret, preflight_block)
+        self.assertIn("commander.verify_connectivity()", (root / "preflight.py").read_text(encoding="utf-8"))
+        self.assertIn("CryptoGuard(key=key).load_crm_state()", (root / "preflight.py").read_text(encoding="utf-8"))
+
     @patch("preflight.urllib.request.urlopen")
     def test_discord_webhook_uses_read_only_get(self, urlopen):
         class Response:

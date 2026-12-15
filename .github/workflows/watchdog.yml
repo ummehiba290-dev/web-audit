@@ -1,5 +1,7 @@
 name: AuditOS 6-Hour Watchdog
 on:
+  push:
+    branches: [main]
   schedule:
     # Stagger from top-of-hour queue peaks; GitHub may still delay scheduled events.
     - cron: '23 */6 * * *'

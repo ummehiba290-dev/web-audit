@@ -557,8 +557,8 @@
       const email = document.getElementById('modalEmail').value.trim();
       if (!targetUrl) { status.textContent = 'Please enter a valid public website URL.'; return; }
       if (document.getElementById('websiteHoneypot').value) return;
-      // Missing/pending Turnstile keys are reported clearly. The API remains
-      // fail-closed and will reject checkout until its server-side verifier is configured.
+      // If Turnstile is unavailable, the API applies its durable Supabase
+      // IP rate limiter and fails closed if that protection cannot be reached.
       let turnstileReady = turnstileConfigured && Boolean(window.turnstile && turnstileWidgetId !== null);
       let token = '';
       if (turnstileReady) {

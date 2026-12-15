@@ -1,3 +1,4 @@
+import json
 import re
 import shutil
 import subprocess
@@ -17,6 +18,27 @@ class FrontendContractTests(unittest.TestCase):
                 self.assertIn(marker, self.html)
         self.assertIn("PageSpeed rate limit (HTTP 429)", self.html)
         self.assertIn("No score is invented", self.html)
+
+    def test_google_search_console_canonical_and_jsonld_schema_are_present_and_valid(self):
+        self.assertRegex(self.html, r'<meta\s+name="google-site-verification"\s+content="[^"]+"')
+        self.assertIn('<link rel="canonical" href="https://ummehiba290-dev.github.io/web-audit/">', self.html)
+        match = re.search(
+            r'<script\s+type="application/ld\+json">([\s\S]*?)</script>',
+            self.html,
+            re.I,
+        )
+        self.assertIsNotNone(match, "Expected one JSON-LD schema block")
+        schema = json.loads(match.group(1))
+        self.assertEqual(schema.get("@context"), "https://schema.org")
+        self.assertEqual(schema.get("@type"), "WebApplication")
+        self.assertEqual(schema.get("url"), "https://ummehiba290-dev.github.io/web-audit/")
+
+    def test_fixed_price_buttons_open_the_matching_checkout_packages(self):
+        self.assertIn("openOrderModal('Speed, SEO & Core Vitals Fix ($199)')", self.html)
+        self.assertIn("openOrderModal('Growth & AI Suite ($499)')", self.html)
+        self.assertIn("currentSelectedPackage.includes('$499') ? 'GROWTH_SUITE'", self.html)
+        self.assertIn("window.UMMEHIBA_CHECKOUT_API", self.html)
+        self.assertIn("action: 'create', package: packageCode", self.html)
 
     def test_browser_does_not_fetch_arbitrary_visitor_target(self):
         self.assertNotIn("fetch(url, { method: 'GET'", self.html)

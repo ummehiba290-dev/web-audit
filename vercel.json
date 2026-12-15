@@ -4,7 +4,7 @@
     {
       "source": "/api/(.*)",
       "headers": [
-        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Access-Control-Allow-Origin", "value": "https://ummehiba290-dev.github.io" },
         { "key": "Access-Control-Allow-Methods", "value": "GET, POST, OPTIONS" },
         { "key": "Access-Control-Allow-Headers", "value": "Content-Type, X-Turnstile-Token, Authorization, X-Nowpayments-Sig" },
         { "key": "Access-Control-Max-Age", "value": "600" }

@@ -53,6 +53,25 @@ class TestCountryVerification(unittest.TestCase):
         self.assertEqual(result["country_source"], "openstreetmap_nominatim_business_address")
         self.assertEqual(result["country_tld_hint"], "GB")
 
+    @patch.object(cv, "safe_urlopen")
+    def test_nominatim_structured_us_business_address_is_verified(self, mocked):
+        cv._CACHE.clear()
+        mocked.return_value = FakeResponse([{
+            "address": {
+                "road": "Main Street", "city": "Houston", "state": "Texas",
+                "postcode": "77002", "country_code": "us", "country": "United States",
+            }
+        }])
+        result = cv.verify_business_country(
+            "independent-dentist.example",
+            "1200 Main Street, Houston, Texas 77002, United States",
+        )
+        self.assertEqual(result["country"], "US")
+        self.assertEqual(result["country_name"], "United States")
+        self.assertTrue(result["country_verified"])
+        self.assertEqual(result["country_source"], "openstreetmap_nominatim_business_address")
+        self.assertEqual(result["country_evidence"]["country"], "US")
+
     @patch.object(cv, "safe_urlopen", side_effect=OSError("offline"))
     @patch.object(cv.time, "sleep")
     def test_osm_failure_retries_but_does_not_promote_tld_hint(self, mocked_sleep, mocked):

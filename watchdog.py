@@ -52,19 +52,56 @@ def _check_checkout():
         "Access-Control-Request-Headers": "content-type",
     }, method="OPTIONS")
     try:
-        with urllib.request.urlopen(req, timeout=15) as response:
-            status = response.status
+        with urllib.request.urlopen(req, timeout=20) as response:
+            options_status = response.status
             allow_origin = response.headers.get("Access-Control-Allow-Origin", "")
             allow_methods = response.headers.get("Access-Control-Allow-Methods", "")
     except urllib.error.HTTPError as exc:
-        status = exc.code
+        options_status = exc.code
         allow_origin = exc.headers.get("Access-Control-Allow-Origin", "")
         allow_methods = exc.headers.get("Access-Control-Allow-Methods", "")
-        if status not in (200, 204):
-            raise RuntimeError(f"checkout CORS preflight HTTP {status}")
-    if allow_origin not in (origin, "*") or "POST" not in allow_methods.upper():
-        raise RuntimeError(f"checkout CORS headers invalid (status {status}, origin={allow_origin or 'missing'})")
-    return f"OPTIONS {status}; CORS origin and POST verified"
+        if options_status not in (200, 204):
+            raise RuntimeError(f"checkout OPTIONS HTTP {options_status}")
+    if options_status not in (200, 204) or allow_origin != origin or "POST" not in allow_methods.upper():
+        raise RuntimeError(
+            f"checkout OPTIONS invalid (HTTP {options_status}, origin={allow_origin or 'missing'}, methods={allow_methods or 'missing'})"
+        )
+    print(f"[WATCHDOG CHECKOUT] OPTIONS HTTP {options_status}; allow_origin={allow_origin}; allow_methods={allow_methods}")
+
+    results = []
+    for package, expected_amount in (("199", 199), ("499", 499)):
+        payload = json.dumps({"action": "preflight", "package": package}).encode("utf-8")
+        post = urllib.request.Request(endpoint, data=payload, headers={
+            "Origin": origin, "Content-Type": "application/json", "Accept": "application/json",
+            "User-Agent": "Ummehiba-AuditOS-Watchdog/1.0",
+        }, method="POST")
+        try:
+            with urllib.request.urlopen(post, timeout=25) as response:
+                status = response.status
+                response_origin = response.headers.get("Access-Control-Allow-Origin", "")
+                raw = response.read(100_000).decode("utf-8", "replace")
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+            response_origin = exc.headers.get("Access-Control-Allow-Origin", "")
+            raw = exc.read(100_000).decode("utf-8", "replace")
+        try:
+            body = json.loads(raw)
+        except (TypeError, ValueError):
+            raise RuntimeError(f"checkout POST package={package} HTTP {status}; non-JSON response={_safe(raw)}")
+        print(
+            f"[WATCHDOG CHECKOUT] POST package={package} HTTP {status}; "
+            f"allow_origin={response_origin or 'missing'}; response={json.dumps(body, sort_keys=True)}"
+        )
+        package_info = body.get("package") if isinstance(body, dict) else {}
+        if (
+            status != 200 or response_origin != origin or body.get("success") is not True or
+            not isinstance(package_info, dict) or package_info.get("valid") is not True or
+            package_info.get("amount_usd") != expected_amount or body.get("chargeable") is not False or
+            body.get("order_created") is not False or body.get("nowpayments_called") is not False
+        ):
+            raise RuntimeError(f"checkout POST package={package} preflight failed (HTTP {status})")
+        results.append(str(package) + "=$" + str(expected_amount) + " HTTP " + str(status) + " SAFE_PREFLIGHT")
+    return f"OPTIONS HTTP {options_status}; " + "; ".join(results)
 
 
 def _check_gmail():
