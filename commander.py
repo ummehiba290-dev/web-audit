@@ -3,6 +3,7 @@ import os
 import smtplib
 import imaplib
 import email
+import hashlib
 import html as html_lib
 import re
 import time
