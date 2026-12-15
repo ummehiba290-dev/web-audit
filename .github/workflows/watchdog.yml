@@ -17,6 +17,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Restore encrypted CRM state
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            agency_memory.enc
+            country_cache.json
+          key: crm-memory-main-${{ github.run_id }}
+          restore-keys: |
+            crm-memory-main-
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
       - name: Run watchdog unit tests
