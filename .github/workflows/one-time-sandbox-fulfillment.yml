@@ -38,6 +38,14 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
       - name: Run offline test suite before external actions
+        env:
+          # Keep real service credentials out of unit tests so mocks cannot
+          # accidentally write telemetry, create orders, or send mail.
+          SUPABASE_URL: ""
+          SUPABASE_SERVICE_ROLE_KEY: ""
+          GMAIL_USER: ""
+          GMAIL_APP_PASSWORD: ""
+          PAGESPEED_API_KEY: ""
         run: python -m unittest discover -s tests -v
       - name: Verify sandbox credentials
         shell: bash
