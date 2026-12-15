@@ -22,6 +22,7 @@ FIREWALLED_DOMAINS = {
 EMAIL_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.I)
 MAX_SEARCH_QUERIES = 3
 MAX_DOMAIN_CANDIDATES = 12
+LAST_DISCOVERY_HOLD_REASONS = {}
 
 # Permanently exclude directory/review aggregators from lead qualification.
 EXCLUDED_DIRECTORY_DOMAINS = {
@@ -284,6 +285,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
     queries = queries[:MAX_SEARCH_QUERIES]
     results, seen_domains, seen_emails = [], set(), set()
     hold_reason_counts = {"no_official_email": 0, "mx_missing": 0, "country_unverified": 0}
+    LAST_DISCOVERY_HOLD_REASONS.clear()
     for search_query in queries:
         if len(results) >= limit or len(seen_domains) >= MAX_DOMAIN_CANDIDATES:
             break
@@ -390,6 +392,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                     )
                 })
                 break
+    LAST_DISCOVERY_HOLD_REASONS.update(hold_reason_counts)
     print("[LEAD HOLD REASONS] " + json.dumps(hold_reason_counts, sort_keys=True))
     return results[:limit]
 
