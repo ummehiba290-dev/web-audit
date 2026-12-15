@@ -131,8 +131,6 @@ def _verify_turnstile(token, remote_ip=""):
 def _create_checkout(payload, remote_ip):
     if payload.get("website"):
         raise ValueError("Request rejected.")
-    if not _verify_turnstile(str(payload.get("turnstile_token", "")), remote_ip):
-        raise PermissionError("Please complete the security check and try again.")
     email = normalize_email(payload.get("email"))
     target_url = normalize_target_url(payload.get("target_url"))
     package_code = str(payload.get("package", "")).strip().upper()
@@ -154,6 +152,8 @@ def _create_checkout(payload, remote_ip):
         missing.append("CRYPTO_WEBHOOK_URL (valid HTTPS URL)")
     if missing:
         raise RuntimeError("MISSING_CHECKOUT_CONFIG: " + ", ".join(missing))
+    if not _verify_turnstile(str(payload.get("turnstile_token", "")), remote_ip):
+        raise PermissionError("Please complete the security check and try again.")
 
     order_id = str(uuid.uuid4())
     _supabase("POST", "client_orders", {
