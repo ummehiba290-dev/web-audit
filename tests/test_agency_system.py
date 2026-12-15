@@ -14,7 +14,7 @@ from ai_os import _is_country_verification_failure, archive_unqualified_lead, qu
 from strategist import generate_pitch, generate_deal_closer_reply
 from commander import EmailCommander, _extract_bounced_recipient
 from researcher import audit_website
-from boardroom import notify_boss_payment_intent, send_cycle_telemetry
+from boardroom import notify_boss_payment_intent, send_cycle_telemetry, write_sales_engine_run
 
 
 class TestUmmehibaAgencySystem(unittest.TestCase):
@@ -22,6 +22,18 @@ class TestUmmehibaAgencySystem(unittest.TestCase):
 
     def setUp(self):
         self.guard = CryptoGuard(key=Fernet.generate_key())
+
+    @patch.dict(os.environ, {"SUPABASE_URL": "https://example.supabase.co", "SUPABASE_SERVICE_ROLE_KEY": "test-service-role-key"}, clear=True)
+    @patch("boardroom.urllib.request.urlopen")
+    def test_sales_telemetry_writes_are_disabled_without_explicit_production_opt_in(self, mocked_urlopen):
+        self.assertFalse(write_sales_engine_run({}, {}))
+        mocked_urlopen.assert_not_called()
+
+    @patch.dict(os.environ, {"SALES_ENGINE_TELEMETRY_ENABLED": "false", "SUPABASE_URL": "https://example.supabase.co", "SUPABASE_SERVICE_ROLE_KEY": "test-service-role-key"}, clear=True)
+    @patch("boardroom.urllib.request.urlopen")
+    def test_sales_telemetry_explicit_false_never_writes(self, mocked_urlopen):
+        self.assertFalse(write_sales_engine_run({"total_leads_analyzed": 99}, {}))
+        mocked_urlopen.assert_not_called()
 
     @patch.dict(os.environ, {}, clear=True)
     @patch("strategist.generate_text")
