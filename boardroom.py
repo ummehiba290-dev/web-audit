@@ -159,6 +159,11 @@ def _sales_engine_run_row(metrics: Dict[str, Any], details: Dict[str, Any]) -> d
 
 
 def write_sales_engine_run(metrics: Dict[str, Any], details: Optional[Dict[str, Any]] = None) -> bool:
+    # Persist only from an explicitly enabled production sales-cycle step.
+    # CI, unit tests, Hunter smoke, and audit-only diagnostics must never create rows.
+    if os.getenv("SALES_ENGINE_TELEMETRY_ENABLED", "").strip().lower() != "true":
+        print("[SALES TELEMETRY] Persistence disabled outside the explicitly enabled production cycle.")
+        return False
     base = normalize_supabase_base(os.getenv("SUPABASE_URL", ""))
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not base or not key:
