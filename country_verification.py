@@ -172,6 +172,75 @@ def geocode_business_country(address: str) -> tuple[str, str]:
     return "", ""
 
 
+
+_US_STATE_NAMES = (
+    "Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming"
+).split("|")
+_US_STATE_CODES = set("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split())
+
+
+def verify_us_secondary_evidence(domain: str, official_page: str,
+                                 public_address: str = "",
+                                 discovery_context: str = "") -> dict:
+    """Verify US jurisdiction from corroborated official-site evidence when OSM is incomplete.
+
+    A US-looking phone number alone is deliberately insufficient. Accept either an
+    explicit US addressCountry in first-party JSON-LD, or a first-party US state +
+    ZIP, or a matching city/state target present in both search context and site.
+    """
+    page = str(official_page or "")
+    context = str(discovery_context or "")
+    scripts = re.findall(
+        r"<script\\b[^>]*type=[\"']application/ld\\+json[\"'][^>]*>(.*?)</script\\s*>",
+        page, flags=re.I | re.S,
+    )
+    countries = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if key == "addressCountry":
+                    if isinstance(child, dict):
+                        child = child.get("name") or child.get("@id") or ""
+                    if isinstance(child, str):
+                        countries.append(child.strip().casefold())
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+
+    for script in scripts:
+        try:
+            walk(json.loads(script))
+        except (ValueError, TypeError):
+            continue
+    us_labels = {"us", "usa", "united states", "united states of america"}
+    if any(value in us_labels for value in countries):
+        return {"country": "US", "country_name": "United States",
+                "country_verified": True, "country_source": "official_site_jsonld_address_country"}
+
+    text = " ".join((page, str(public_address or "")))
+    state_pattern = "|".join(re.escape(x) for x in _US_STATE_NAMES)
+    code_pattern = "|".join(sorted(_US_STATE_CODES))
+    if re.search(rf"\\b(?:{state_pattern})\\b[^\\n]{{0,80}}\\b\\d{{5}}(?:-\\d{{4}})?\\b", text, re.I):
+        return {"country": "US", "country_name": "United States",
+                "country_verified": True, "country_source": "official_site_us_state_zip"}
+    if re.search(rf",\\s*(?:{code_pattern})\\s+\\d{{5}}(?:-\\d{{4}})?\\b", text):
+        return {"country": "US", "country_name": "United States",
+                "country_verified": True, "country_source": "official_site_us_state_zip"}
+
+    # Target corroboration: a city/state pair from the discovery query must also
+    # appear on the official site. A +1 phone number is only supplementary.
+    pair = re.search(rf"\\b([A-Z][A-Za-z .'-]{{2,40}}),\\s*({state_pattern})\\b", context, re.I)
+    if pair:
+        city, state = pair.group(1).strip(), pair.group(2).strip()
+        if re.search(rf"\\b{re.escape(city)}\\b", text, re.I) and re.search(rf"\\b{re.escape(state)}\\b", text, re.I):
+            phone = bool(re.search(r"(?:\\+1[ .-]?)?\\(?[2-9]\\d{2}\\)?[ .-]\\d{3}[ .-]\\d{4}", text))
+            return {"country": "US", "country_name": "United States",
+                    "country_verified": True,
+                    "country_source": "official_site_city_state_target" + ("_phone_corroborated" if phone else "")}
+    return {"country": "", "country_name": "", "country_verified": False, "country_source": ""}
+
 def verify_business_country(domain: str, public_address: str) -> dict:
     """Return separate TLD hint and auditable structured address evidence."""
     hint = country_hint_from_domain(domain)
