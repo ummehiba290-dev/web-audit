@@ -1,2 +1,2 @@
-One-time authorized production Sales Engine verification after held-prospect requalification merge (2026-12-15).
-Run exactly once. Preserve all existing compliance, MX, sender identity, postal address, suppression, ramp and dispatch-cap checks. No retries of uncertain SMTP sends.
+One-time authorized production Sales Engine verification retry after outreach_attempts initialization correction (2026-12-15).
+Run exactly once. Preserve all compliance, first-party country, custom-domain DNS MX, commercial-site, sender identity, postal address, suppression, ramp, and 2-per-cycle dispatch gates. No retries of uncertain SMTP sends.
