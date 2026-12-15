@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from typing import Callable, Any
+from discord_transport import post_discord_webhook
 
 RETRYABLE_HTTP = {429, 500, 502, 503, 504}
 RETRYABLE_EXCEPTIONS = (TimeoutError, ConnectionError, OSError, urllib.error.URLError)
@@ -45,9 +46,8 @@ def notify_red_alert(component: str, error: BaseException, recommended_action: s
     data = json.dumps(payload).encode("utf-8")
     for url in _webhooks():
         try:
-            req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", "User-Agent": "Ummehiba-Self-Healing-Guardian/1.0"}, method="POST")
-            with urllib.request.urlopen(req, timeout=8) as response:
-                delivered = delivered or 200 <= response.status < 300
+            status = post_discord_webhook(url, payload, timeout=8)
+            delivered = delivered or 200 <= status < 300
         except Exception as exc:
             print(f"[GUARDIAN] Discord RED ALERT delivery failed ({type(exc).__name__}); verify webhook configuration.")
     if not delivered:
