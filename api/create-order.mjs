@@ -161,6 +161,13 @@ export default async function handler(req, res) {
         supabase_url: Boolean(normalizeSupabaseBase(process.env.SUPABASE_URL)),
         supabase_service_role_key: Boolean(String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()),
       };
+      readiness.missing_variables = [];
+      if (!readiness.nowpayments_api_key) readiness.missing_variables.push('NOWPAYMENTS_API_KEY');
+      if (!readiness.nowpayments_ipn_secret) readiness.missing_variables.push('NOWPAYMENTS_IPN_SECRET');
+      if (!readiness.supabase_url) readiness.missing_variables.push('SUPABASE_URL');
+      if (!readiness.supabase_service_role_key) readiness.missing_variables.push('SUPABASE_SERVICE_ROLE_KEY');
+      if (!readiness.crypto_webhook_url) readiness.missing_variables.push('CRYPTO_WEBHOOK_URL (valid HTTPS URL)');
+      readiness.live_checkout_allowed = process.env.ENABLE_LIVE_CHECKOUT !== 'false' && readiness.missing_variables.length === 0;
       let supabaseRpc = false;
       if (readiness.supabase_url && readiness.supabase_service_role_key) {
         const probeHash = createHash('sha256').update('auditos-preflight:').update(randomUUID()).digest('hex');
