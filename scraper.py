@@ -336,8 +336,6 @@ def discover_verified_leads(query: str = "small businesses needing web developme
             }
             country, subscriber_type = _country_and_subscriber_type_from_site(base_url)
             if not country_evidence.get("country_verified"):
-                hold_reason_counts["country_unverified"] += 1
-            if not country_evidence.get("country_verified"):
                 try:
                     official_page = html.unescape(_fetch_text(base_url, timeout=7))
                     secondary = verify_us_secondary_evidence(
@@ -350,6 +348,8 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                         country_evidence["country_tld_hint_only"] = False
                 except Exception as exc:
                     print(f"[COUNTRY VERIFY] Official-site fallback unavailable ({type(exc).__name__}); country remains unverified.")
+            if not country_evidence.get("country_verified"):
+                hold_reason_counts["country_unverified"] += 1
             email_sources = _email_sources_from_site(base_url)
             domain_sources = [
                 source for source in email_sources
