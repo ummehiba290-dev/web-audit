@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 // Vercel Node.js serverless function for USDT-BEP20 invoice creation.
 // All responses, including failures and preflight, carry CORS headers.
@@ -87,11 +87,20 @@ async function fetchJson(url, options = {}) {
 async function verifyTurnstile(token, remoteIp) {
   const secret = String(process.env.TURNSTILE_SECRET_KEY || '').trim();
   if (!secret) {
-    const previewTest = process.env.CHECKOUT_TEST_MODE === 'true' &&
-      ['development', 'preview'].includes(process.env.VERCEL_ENV) &&
-      process.env.ENABLE_LIVE_CHECKOUT !== 'true';
-    if (previewTest) return true;
-    throw Object.assign(new Error('Security verification is not configured on the payment server.'), { statusCode: 503 });
+    // Graceful degradation: honeypot is checked by validatePayload(), and a
+    // durable Supabase RPC enforces an IP-scoped rolling-window limit.
+    // Hash the IP with the server-only service key; never persist raw IPs.
+    if (!remoteIp) throw Object.assign(new Error('Unable to verify the client network. Please retry.'), { statusCode: 503 });
+    const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    if (!serviceKey) throw Object.assign(new Error('Checkout rate-limit service is not configured.'), { statusCode: 503 });
+    const ipHash = createHash('sha256').update(serviceKey).update(':').update(remoteIp).digest('hex');
+    const allowed = await supabaseRequest('POST', 'rpc/consume_checkout_rate_limit', {
+      p_ip_hash: ipHash,
+      p_limit: 20,
+      p_window_seconds: 900,
+    });
+    if (allowed !== true) throw Object.assign(new Error('Too many checkout attempts from this network. Please wait 15 minutes and retry.'), { statusCode: 429 });
+    return;
   }
   if (!token) throw Object.assign(new Error('Please complete the security check and try again.'), { statusCode: 403 });
   const form = new URLSearchParams({ secret, response: token });
