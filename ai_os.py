@@ -564,6 +564,7 @@ def run_agency_cycle() -> Dict[str, Any]:
         prospect_pool = []
     prospect_pool, recovered_held_count = recover_untouched_held_crm_prospects(crm_state, prospect_pool)
     crm_state["prospect_pool"] = prospect_pool
+    outreach_attempts = crm_state.setdefault("outreach_attempts", [])
     if recovered_held_count:
         print(f"[CRM REQUALIFICATION] Recovered {recovered_held_count} untouched HELD prospect(s) for fresh official-site review.")
     existing_emails = {str(l.get("email", "")).strip().lower() for l in crm_state.get("leads", [])}
