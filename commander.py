@@ -157,14 +157,14 @@ class EmailCommander:
 
         if body_html:
             html_clean = re.sub(
-                r"(?is)<p\\b[^>]*>.*?(?:business solicitation/advertisement|advertisement from ummehiba enterprises).*?</p>",
+                r"(?is)<p\b[^>]*>.*?(?:business solicitation/advertisement|advertisement from ummehiba enterprises).*?</p>",
                 "",
                 body_html,
             )
             html_clean = re.sub(
                 r"(?is)<hr\s*/?>\s*<p>.*?(?:reply\s+stop|unsubscribe).*?</p>",
                 "",
-                body_html,
+                html_clean,
             )
             html_clean = re.sub(r"(?is)<p>.*?(?:reply\s+stop|unsubscribe).*?</p>", "", html_clean)
             body_html = html_clean.rstrip() + (
