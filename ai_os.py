@@ -957,6 +957,11 @@ def run_agency_cycle() -> Dict[str, Any]:
         "audit_os_pitches_dispatched": sum(1 for lead in sent_this_cycle if lead.get("audit_os_offer") == "AUDITOS_199_499"),
         "compliance_skips_this_cycle": compliance_skips_this_cycle,
         "compliance_skip_reasons": compliance_skip_reasons,
+        "mx_verified_count": sum(1 for item in leads_discovered if isinstance(item, dict) and item.get("mx_verified") is True),
+        "mx_failed_count": max(0, len(discovered_domains) - sum(1 for item in leads_discovered if isinstance(item, dict) and item.get("mx_verified") is True)),
+        "emails_sent_count": pitched_this_cycle,
+        "bounces_count": inbound_stats.get("bounces_processed", 0),
+        "hold_reason_counts": compliance_skip_reasons,
         "run_url": (
             f"{os.getenv('GITHUB_SERVER_URL', 'https://github.com')}/"
             f"{os.getenv('GITHUB_REPOSITORY', 'ummehiba290-dev/web-audit')}/actions/runs/{os.getenv('GITHUB_RUN_ID', '')}"
