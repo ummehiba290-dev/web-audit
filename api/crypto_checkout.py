@@ -32,10 +32,10 @@ def _cors_headers(handler):
         "CHECKOUT_ALLOWED_ORIGIN", "https://ummehiba290-dev.github.io"
     ).strip()
     request_origin = handler.headers.get("Origin", "").strip()
-    # Reflect only the configured browser origin. For non-browser callers
-    # (for example provider IPNs and curl without Origin), use the wildcard.
-    allowed_origin = configured_origin if request_origin == configured_origin else "*"
-    handler.send_header("Access-Control-Allow-Origin", allowed_origin)
+    # Emit an allow-origin header only for the canonical browser origin.
+    # Provider IPNs and server-to-server requests do not need browser CORS.
+    if request_origin and request_origin == configured_origin:
+        handler.send_header("Access-Control-Allow-Origin", configured_origin)
     handler.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS, PUT, DELETE")
     handler.send_header(
         "Access-Control-Allow-Headers",
