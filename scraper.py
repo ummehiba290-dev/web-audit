@@ -37,6 +37,10 @@ EXCLUDED_DIRECTORY_DOMAINS = {
     "mashable.com", "medium.com", "substack.com", "newsweek.com",
     "theverge.com", "huffpost.com", "business.com",
 }
+EXCLUDED_NONCOMMERCIAL_TLDS = {"org", "gov", "edu", "mil"}
+EXCLUDED_TRADE_DOMAIN_TOKENS = ("association", "federation", "institute", "council", "alliance", "tradegroup", "trade-association", "contractors.org")
+BLOCKED_ROLE_PREFIXES = ("press", "media", "pr", "news", "noreply", "no-reply", "donotreply", "abuse", "postmaster", "webmaster", "privacy", "legal", "dmca", "jobs", "careers", "hr", "billing")
+
 EXCLUDED_RESULT_TERMS = (
     "directory", "directories", "marketplace", "listing", "listings",
     "business portal", "company database", "job board", "jobs portal",
@@ -64,6 +68,10 @@ def is_local_smb_result(domain: str, title: str = "", snippet: str = "") -> bool
     """Allow only local service SMB intent; block publishers and aggregators."""
     host = str(domain or "").lower().removeprefix("www.").rstrip(".")
     if not host or _is_excluded_directory_result(host, title, snippet):
+        return False
+    if host.rsplit(".", 1)[-1] in EXCLUDED_NONCOMMERCIAL_TLDS:
+        return False
+    if any(token in host for token in EXCLUDED_TRADE_DOMAIN_TOKENS):
         return False
     combined = f"{host} {title} {snippet}".casefold()
     if any(term in combined for term in NON_SMB_TERMS):
@@ -135,6 +143,8 @@ def is_valid_email_and_mx(email: str, check_dns: bool = True) -> bool:
     domain = address.rsplit("@", 1)[1]
     if domain in FIREWALLED_DOMAINS or domain.startswith("example.") or domain.endswith(".invalid"):
         return False
+    if domain.rsplit(".", 1)[-1] in EXCLUDED_NONCOMMERCIAL_TLDS:
+        return False
     if not check_dns:
         return True
     try:
@@ -187,8 +197,10 @@ def _is_role_relevant_business_mailbox(address: str) -> bool:
         return False
     local = address.rsplit("@", 1)[0].split("+", 1)[0].casefold()
     local = re.sub(r"[._-]+", "", local)
+    if any(local.startswith(re.sub(r"[._-]+", "", prefix)) for prefix in BLOCKED_ROLE_PREFIXES):
+        return False
     relevant_mailboxes = {
-        "it", "technology", "tech", "digital", "web", "webmaster",
+        "it", "technology", "tech", "digital", "web",
         "security", "cybersecurity", "infosec", "digitalteam", "operations", "business",
         "marketing", "ecommerce", "ecommerce",
     }
