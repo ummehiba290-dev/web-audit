@@ -1,0 +1,179 @@
+"""Six-hour synthetic health checks for the AuditOS and agency pipeline.
+
+Read-only checks only: no email is sent, no order is created, and no queue item
+is modified. Authentication checks use SMTP/IMAP login only.
+"""
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+
+
+def _safe(value):
+    text = str(value or "")
+    text = re.sub(r"(?i)(password|secret|token|authorization|api[_-]?key)\s*[:=]\s*[^\s,;]+", r"\1=[REDACTED]", text)
+    return text[:500]
+
+
+def _get(url, headers=None, method="GET", timeout=15):
+    req = urllib.request.Request(url, headers=headers or {"User-Agent": "Ummehiba-AuditOS-Watchdog/1.0"}, method=method)
+    return urllib.request.urlopen(req, timeout=timeout)
+
+
+def _check_frontend():
+    base = os.getenv("AUDITOS_SITE_URL", "https://ummehiba290-dev.github.io/web-audit/").strip()
+    with _get(base) as response:
+        html = response.read(2_000_000).decode("utf-8", "replace")
+        if response.status != 200:
+            raise RuntimeError(f"frontend HTTP {response.status}")
+    if "id=\"auditForm\"" not in html or "id=\"checkoutForm\"" not in html:
+        raise RuntimeError("expected audit or checkout form missing from deployed HTML")
+    if "app.js" in html:
+        script_url = urllib.parse.urljoin(base, "app.js")
+        with _get(script_url) as script:
+            body = script.read(500_000)
+            if script.status != 200 or b"auditosGuarded" not in body:
+                raise RuntimeError("app.js unavailable or guard marker missing")
+    return "HTTP 200; audit and checkout forms present; scripts reachable"
+
+
+def _check_checkout():
+    endpoint = os.getenv("AUDITOS_CHECKOUT_API", "https://web-audit-pi.vercel.app/api/create-order").strip()
+    origin = os.getenv("AUDITOS_SITE_ORIGIN", "https://ummehiba290-dev.github.io").strip()
+    req = urllib.request.Request(endpoint, data=b"", headers={
+        "Origin": origin, "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type",
+    }, method="OPTIONS")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as response:
+            status = response.status
+            allow_origin = response.headers.get("Access-Control-Allow-Origin", "")
+            allow_methods = response.headers.get("Access-Control-Allow-Methods", "")
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        allow_origin = exc.headers.get("Access-Control-Allow-Origin", "")
+        allow_methods = exc.headers.get("Access-Control-Allow-Methods", "")
+        if status not in (200, 204):
+            raise RuntimeError(f"checkout CORS preflight HTTP {status}")
+    if allow_origin not in (origin, "*") or "POST" not in allow_methods.upper():
+        raise RuntimeError(f"checkout CORS headers invalid (status {status}, origin={allow_origin or 'missing'})")
+    return f"OPTIONS {status}; CORS origin and POST verified"
+
+
+def _check_gmail():
+    from commander import EmailCommander
+    commander = EmailCommander(audit_mode=True)
+    if not commander.verify_connectivity():
+        raise RuntimeError("Gmail SMTP/IMAP authentication failed or credentials unavailable")
+    return "SMTP and IMAP authentication passed; no message sent"
+
+
+def _load_crm():
+    key = os.getenv("CRM_ENCRYPTION_KEY", "").strip()
+    if not key:
+        raise RuntimeError("CRM_ENCRYPTION_KEY unavailable")
+    from crypto_guard import CryptoGuard
+    state = CryptoGuard(key=key).load_crm_state()
+    if not isinstance(state, dict):
+        raise RuntimeError("encrypted CRM did not return a valid state")
+    return state
+
+
+def _rolling_send_health(state):
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(hours=24)
+    attempts = state.get("outreach_attempts", []) or []
+    sent = 0
+    discovered = len(state.get("discovered_domains", []) or [])
+    discovered += len(state.get("prospect_pool", []) or [])
+    for item in attempts:
+        if not isinstance(item, dict) or str(item.get("status", "")).upper() != "SENT":
+            continue
+        stamp = item.get("sent_at") or item.get("attempted_at")
+        try:
+            when = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            if when >= cutoff:
+                sent += 1
+        except (TypeError, ValueError):
+            continue
+    if discovered > 0 and sent == 0:
+        raise RuntimeError(f"zero successful email sends in rolling 24h with {discovered} discovered/queued lead records")
+    pending = state.get("prospect_pool", []) or []
+    stuck = [x for x in pending if isinstance(x, dict) and str(x.get("status", "")).upper() in {"PENDING", "READY_FOR_DISPATCH", "SEND_FAILED"}]
+    return f"CRM readable; sends_24h={sent}; discovered_or_queued={discovered}; pending_or_failed_queue={len(stuck)}"
+
+
+def _check_supabase():
+    base = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not base or not key:
+        raise RuntimeError("Supabase URL or service-role key unavailable")
+    url = base + "/rest/v1/client_orders?select=order_id&limit=1"
+    with _get(url, {"apikey": key, "Authorization": "Bearer " + key, "Accept": "application/json"}) as response:
+        if response.status != 200:
+            raise RuntimeError(f"Supabase read-only probe HTTP {response.status}")
+        response.read(100_000)
+    return "read-only client_orders query passed"
+
+
+def _notify(component, error):
+    hooks = [os.getenv(name, "").strip() for name in (
+        "DISCORD_BOSS_WEBHOOK", "DEAL_LOCK_WEBHOOK", "BOSS_DISCORD", "BOSS_DISCORD_WEBHOOK"
+    )]
+    hooks = list(dict.fromkeys(x for x in hooks if x))
+    payload = {
+        "content": "@everyone 🚨 CRITICAL AUDITOS ALERT: Engine pipeline stuck or failing. "
+                   f"Component: {_safe(component)}. Error: {_safe(error)}. Immediate inspection required.",
+        "allowed_mentions": {"parse": ["everyone"]},
+    }
+    data = json.dumps(payload).encode("utf-8")
+    for hook in hooks:
+        try:
+            req = urllib.request.Request(hook, data=data, headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=10) as response:
+                if response.status in (200, 204):
+                    return True
+        except Exception as exc:
+            print(f"[WATCHDOG] Discord alert delivery failed: {type(exc).__name__}")
+    return False
+
+
+def run():
+    checks = [
+        ("frontend", _check_frontend),
+        ("checkout_api_cors", _check_checkout),
+        ("gmail_smtp_imap", _check_gmail),
+        ("supabase", _check_supabase),
+    ]
+    failures = []
+    for name, check in checks:
+        try:
+            print(f"[WATCHDOG PASS] {name}: {check()}")
+        except Exception as exc:
+            detail = f"{type(exc).__name__}: {_safe(exc)}"
+            print(f"[WATCHDOG FAIL] {name}: {detail}")
+            failures.append((name, detail))
+            _notify(name, detail)
+
+    try:
+        state = _load_crm()
+        print(f"[WATCHDOG PASS] crm_queue: {_rolling_send_health(state)}")
+    except Exception as exc:
+        detail = f"{type(exc).__name__}: {_safe(exc)}"
+        print(f"[WATCHDOG FAIL] crm_queue: {detail}")
+        failures.append(("crm_queue", detail))
+        _notify("crm_queue", detail)
+
+    print(f"[WATCHDOG RESULT] {'FAIL' if failures else 'HEALTHY'}; failures={len(failures)}")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(run())
