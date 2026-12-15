@@ -71,6 +71,31 @@ def _read_json(handler):
     return value
 
 
+def _build_invoice_payload(price, order_id, callback, description):
+    """Return the canonical hosted-invoice payload with USDT-BEP20 explicitly locked."""
+    return {
+        "price_amount": str(price),
+        "price_currency": "usd",
+        "pay_currency": PAYMENT_CURRENCY,
+        "ipn_callback_url": callback,
+        "order_id": order_id,
+        "order_description": description,
+        "is_fixed_rate": True,
+        "is_fee_paid_by_user": True,
+    }
+
+
+def _is_usdtbsc_wallet_configuration_error(message):
+    text = str(message or "")
+    return bool(re.search(
+        r"(?:usdtbsc|bep.?20|payout.?wallet|wallet).{0,100}"
+        r"(?:not configured|not set|missing|unsupported|invalid)|"
+        r"(?:not configured|not set|missing|unsupported|invalid).{0,100}"
+        r"(?:usdtbsc|bep.?20|payout.?wallet|wallet)",
+        text, re.IGNORECASE
+    ))
+
+
 def _request_json(url, method="GET", payload=None, headers=None, timeout=15):
     data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
     request_headers = {"Accept": "application/json", "User-Agent": "UmmehibaCryptoCheckout/1.0"}
@@ -78,14 +103,27 @@ def _request_json(url, method="GET", payload=None, headers=None, timeout=15):
         request_headers["Content-Type"] = "application/json"
     request_headers.update(headers or {})
     request = urllib.request.Request(url, data=data, headers=request_headers, method=method)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        raw = response.read(256000)
-        if response.status < 200 or response.status >= 300:
-            raise RuntimeError("Upstream provider returned a non-success response.")
-        parsed = json.loads(raw.decode("utf-8"))
-        if not isinstance(parsed, (dict, list)):
-            raise RuntimeError("Upstream provider response was invalid.")
-        return parsed
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read(256000)
+            if response.status < 200 or response.status >= 300:
+                raise RuntimeError("Upstream provider returned a non-success response.")
+    except urllib.error.HTTPError as exc:
+        raw = exc.read(16000)
+        try:
+            detail = json.loads(raw.decode("utf-8"))
+        except Exception:
+            detail = {"message": raw.decode("utf-8", errors="replace")[:1000]}
+        message = str(detail.get("message") or detail.get("error") or detail)
+        if "api.nowpayments.io" in url and _is_usdtbsc_wallet_configuration_error(message):
+            raise RuntimeError(
+                "NOWPAYMENTS_USDTBSC_WALLET_NOT_CONFIGURED: NOWPayments rejected USDT on BNB Smart Chain (usdtbsc). Configure and enable the USDT-BEP20 payout wallet/network in the NOWPayments merchant dashboard, then retry."
+            ) from exc
+        raise RuntimeError("NOWPayments/API request failed (HTTP %s): %s" % (exc.code, message[:300])) from exc
+    parsed = json.loads(raw.decode("utf-8"))
+    if not isinstance(parsed, (dict, list)):
+        raise RuntimeError("Upstream provider response was invalid.")
+    return parsed
 
 
 def _supabase(method, resource, payload=None, query="", prefer="return=representation"):
@@ -168,16 +206,10 @@ def _create_checkout(payload, remote_ip):
         invoice = _request_json(
             "https://api.nowpayments.io/v1/invoice",
             method="POST",
-            payload={
-                "price_amount": str(price),
-                "price_currency": "usd",
-                "pay_currency": PAYMENT_CURRENCY,
-                "ipn_callback_url": callback,
-                "order_id": order_id,
-                "order_description": "Ummehiba Enterprises " + package_code.replace("_", " ").title(),
-                "is_fixed_rate": True,
-                "is_fee_paid_by_user": True,
-            },
+            payload=_build_invoice_payload(
+                price, order_id, callback,
+                "Ummehiba Enterprises " + package_code.replace("_", " ").title()
+            ),
             headers={"x-api-key": api_key},
         )
         invoice_id = str(invoice.get("id", "")).strip()
@@ -310,6 +342,14 @@ class handler(BaseHTTPRequestHandler):
             if message.startswith("MISSING_CHECKOUT_CONFIG:"):
                 missing = [item.strip() for item in message.split(":", 1)[1].split(",") if item.strip()]
                 _json_response(self, 503, {"ok": False, "status": "CONFIGURATION_REQUIRED", "error_code": "MISSING_CHECKOUT_CONFIG", "missing_variables": missing})
+                return
+            if message.startswith("NOWPAYMENTS_USDTBSC_WALLET_NOT_CONFIGURED:"):
+                _json_response(self, 502, {
+                    "ok": False, "success": False,
+                    "status": "PROVIDER_CONFIGURATION_REQUIRED",
+                    "error_code": "NOWPAYMENTS_USDTBSC_WALLET_NOT_CONFIGURED",
+                    "error": message.split(":", 1)[1].strip(),
+                })
                 return
             if message.startswith("LIVE_CHECKOUT_KILL_SWITCH:"):
                 _json_response(self, 503, {"ok": False, "status": "DISABLED", "error_code": "LIVE_CHECKOUT_KILL_SWITCH", "error": "Live checkout is disabled by the emergency kill-switch."})
