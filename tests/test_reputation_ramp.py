@@ -43,6 +43,13 @@ class TestReputationRamp(unittest.TestCase):
         result = evaluate_email_ramp(self.attempts(30), leads, self.now)
         self.assertEqual(result["daily_cap"], 24)
 
+    def test_unverified_spam_complaint_does_not_pause_sender(self):
+        attempts = self.attempts(100)
+        attempts[0]["status"] = "SPAM_COMPLAINT"
+        result = evaluate_email_ramp(attempts, [], self.now)
+        self.assertEqual(result["spam_complaints_30d"], 0)
+        self.assertEqual(result["daily_cap"], 24)
+
     def test_recorded_spam_complaint_above_threshold_pauses_sender(self):
         attempts = self.attempts(500)
         attempts[0].update({
