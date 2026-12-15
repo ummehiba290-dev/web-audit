@@ -7,7 +7,7 @@ import json
 from typing import List, Dict, Any
 
 from safe_http import safe_urlopen
-from country_verification import country_hint_from_domain, public_postal_address_from_jsonld, verify_business_country
+from country_verification import country_hint_from_domain, public_postal_address_from_jsonld, verify_business_country, verify_us_secondary_evidence
 from discovery_fallback import duckduckgo_search_payload
 
 FREE_EMAIL_DOMAINS = {
@@ -322,6 +322,19 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                 "country_tld_hint_only": bool(country_hint_from_domain(domain)),
             }
             country, subscriber_type = _country_and_subscriber_type_from_site(base_url)
+            if not country_evidence.get("country_verified"):
+                try:
+                    official_page = html.unescape(_fetch_text(base_url, timeout=7))
+                    secondary = verify_us_secondary_evidence(
+                        domain, official_page, public_address,
+                        " ".join((search_query, title, snippet)),
+                    )
+                    if secondary.get("country_verified"):
+                        country_evidence.update(secondary)
+                        country_evidence["country_code"] = "US"
+                        country_evidence["country_tld_hint_only"] = False
+                except Exception as exc:
+                    print(f"[COUNTRY VERIFY] Official-site fallback unavailable ({type(exc).__name__}); country remains unverified.")
             for email_source in _email_sources_from_site(base_url):
                 address = email_source["email"]
                 if (address in seen_emails
@@ -350,6 +363,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                     "country_source": country_evidence["country_source"],
                     "country_tld_hint": country_evidence["country_tld_hint"],
                     "country_tld_hint_only": country_evidence["country_tld_hint_only"],
+                    "mx_verified": True,
                     "public_business_address": public_address,
                     "subscriber_type": subscriber_type,
                     "legitimate_interest_assessed": False,
