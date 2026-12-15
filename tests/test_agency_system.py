@@ -35,6 +35,18 @@ class TestUmmehibaAgencySystem(unittest.TestCase):
         self.assertFalse(write_sales_engine_run({"total_leads_analyzed": 99}, {}))
         mocked_urlopen.assert_not_called()
 
+    @patch.dict(os.environ, {"SALES_ENGINE_TELEMETRY_ENABLED": "true", "SUPABASE_URL": "https://example.supabase.co", "SUPABASE_SERVICE_ROLE_KEY": "test-service-role-key", "GITHUB_RUN_ID": "test-run", "GITHUB_RUN_ATTEMPT": "1"}, clear=True)
+    @patch("boardroom.urllib.request.urlopen")
+    def test_sales_telemetry_persists_only_after_explicit_opt_in(self, mocked_urlopen):
+        class FakeResponse:
+            status = 204
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+        mocked_urlopen.return_value = FakeResponse()
+        self.assertTrue(write_sales_engine_run({"total_leads_analyzed": 3}, {"discovered_this_run": 3}))
+        request = mocked_urlopen.call_args.args[0]
+        self.assertIn("/sales_engine_runs?", request.full_url)
+        self.assertEqual(json.loads(request.data)["run_id"], "test-run-1")
     @patch.dict(os.environ, {}, clear=True)
     @patch("strategist.generate_text")
     def test_client_email_is_not_sent_to_gemini_by_default(self, mocked_generate):
