@@ -224,8 +224,12 @@ def _create_checkout(payload, remote_ip):
         return {"ok": True, "status": "CREATED", "order_id": order_id, "invoice_url": invoice_url,
                 "amount_usd": str(price), "asset": "USDT", "currency": PAYMENT_CURRENCY, "network": "BEP20"}
     except Exception:
-        _supabase("PATCH", "client_orders", {"payment_status": "FAILED"},
-                  query="order_id=eq." + urllib.parse.quote(order_id, safe=""))
+        # Preserve the original NOWPayments diagnostic even if the cleanup write fails.
+        try:
+            _supabase("PATCH", "client_orders", {"payment_status": "FAILED"},
+                      query="order_id=eq." + urllib.parse.quote(order_id, safe=""))
+        except Exception:
+            pass
         raise
 
 
