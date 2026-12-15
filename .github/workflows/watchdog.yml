@@ -1,0 +1,38 @@
+name: AuditOS 6-Hour Watchdog
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: auditos-watchdog
+  cancel-in-progress: false
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run watchdog unit tests
+        run: python -m unittest tests.test_watchdog -v
+      - name: Run synthetic health checks
+        env:
+          AUDITOS_SITE_URL: https://ummehiba290-dev.github.io/web-audit/
+          AUDITOS_CHECKOUT_API: https://web-audit-pi.vercel.app/api/create-order
+          AUDITOS_SITE_ORIGIN: https://ummehiba290-dev.github.io
+          CRM_ENCRYPTION_KEY: ${{ secrets.CRM_ENCRYPTION_KEY }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          DISCORD_BOSS_WEBHOOK: ${{ secrets.DISCORD_BOSS_WEBHOOK }}
+          DEAL_LOCK_WEBHOOK: ${{ secrets.DEAL_LOCK_WEBHOOK }}
+          BOSS_DISCORD: ${{ secrets.BOSS_DISCORD }}
+          BOSS_DISCORD_WEBHOOK: ${{ secrets.BOSS_DISCORD_WEBHOOK }}
+        run: python watchdog.py
