@@ -1,10 +1,13 @@
+import os
 import unittest
+from unittest.mock import patch
 from contextlib import redirect_stdout
 from io import StringIO
 
 from ai_os import _log_requalification_summary, process_inbound_replies
 from scraper import is_local_smb_result, _is_role_relevant_business_mailbox
 from compliance import _commercial_smb_contact_allowed
+from commander import EmailCommander
 
 
 class LiveProductionRegressionTests(unittest.TestCase):
@@ -19,6 +22,26 @@ class LiveProductionRegressionTests(unittest.TestCase):
         workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "agency.yml").read_text(encoding="utf-8")
         step = workflow.split("- name: Save encrypted CRM state for the next cycle", 1)[1].split("- name:", 1)[0]
         self.assertIn("if: always()", step)
+
+    @patch.dict(os.environ, {
+        "BUSINESS_POSTAL_ADDRESS": "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, UK",
+        "BUSINESS_POSTAL_ADDRESS_VERIFIED": "true",
+    }, clear=False)
+    def test_html_email_contains_only_one_canonical_advertisement_disclosure(self):
+        commander = EmailCommander(audit_mode=False, user="ummehiba290@gmail.com", password="test")
+        with patch("commander.smtplib.SMTP_SSL") as mocked_smtp:
+            smtp = mocked_smtp.return_value.__enter__.return_value
+            smtp.data.return_value = (250, b"2.0.0 accepted")
+            smtp.send_message.side_effect = lambda message: (smtp.data(message.as_bytes()) and {})
+            self.assertTrue(commander.dispatch_cold_email(
+                "buyer@example.com", "Website audit", "Hello buyer.",
+                "<html><body><p>Hello buyer.</p><p>This email is a business solicitation/advertisement.</p></body></html>",
+            ))
+            sent = smtp.send_message.call_args.args[0]
+        html_part = sent.get_body(preferencelist=("html",)).get_content()
+        self.assertEqual(html_part.count("This is an advertisement from Ummehiba Enterprises."), 1)
+        self.assertNotIn("This email is a business solicitation/advertisement.", html_part)
+        self.assertIn("reply STOP", html_part)
 
     def test_post_send_cycle_summary_json_serialization(self):
         output = StringIO()
