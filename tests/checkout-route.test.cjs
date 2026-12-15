@@ -256,3 +256,41 @@ test('upstream Supabase error is returned as structured JSON instead of an unhan
     Object.assign(process.env, oldEnv);
   }
 });
+
+
+test('NOWPayments upstream failure is returned with provider status and response JSON', async () => {
+  const res = response();
+  const oldFetch = global.fetch;
+  const oldEnv = { ...process.env };
+  Object.assign(process.env, {
+    ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true',
+    TURNSTILE_SECRET_KEY: 'test-secret', NOWPAYMENTS_API_KEY: 'test-key',
+    NOWPAYMENTS_IPN_SECRET: 'test-ipn', CRYPTO_WEBHOOK_URL: 'https://example.com/api/payment-webhook',
+    SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+  });
+  const calls = [];
+  global.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    if (String(url).includes('/siteverify')) return { ok: true, status: 200, async text() { return '{"success":true}'; } };
+    if (String(url) === 'https://api.nowpayments.io/v1/invoice') {
+      return { ok: false, status: 422, async text() { return '{"code":"INVALID_CURRENCY","message":"Currency is not available"}'; } };
+    }
+    return { ok: true, status: 200, async text() { return '[]'; } };
+  };
+  try {
+    await handler({ method: 'POST', headers: {}, body: {
+      action: 'create', package: 'GROWTH_SUITE', email: 'client@example.com',
+      target_url: 'https://client.example.com', turnstile_token: 'valid-test-token'
+    } }, res);
+    assert.equal(res.statusCode, 502);
+    assert.equal(res.payload.upstream.service, 'api.nowpayments.io');
+    assert.equal(res.payload.upstream.status, 422);
+    assert.equal(res.payload.upstream.response.code, 'INVALID_CURRENCY');
+    assert.match(res.payload.error, /Currency is not available/);
+    assert.ok(calls.some(call => call.url.includes('/rest/v1/client_orders?order_id=eq.') && call.options.method === 'PATCH'));
+  } finally {
+    global.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
+  }
+});
