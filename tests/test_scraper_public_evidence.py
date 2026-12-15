@@ -53,5 +53,24 @@ class TestScraperPublicEvidence(unittest.TestCase):
         self.assertEqual(sources[0]["source_type"], "public_website")
 
 
+    def test_accepts_contact_mailbox_on_same_registrable_domain(self):
+        self.assertTrue(scraper.is_business_email_for_domain("contact@example.co.uk", "www.shop.example.co.uk"))
+        self.assertTrue(scraper.is_business_email_for_domain("sales@support.example.com", "www.example.com"))
+        self.assertFalse(scraper.is_business_email_for_domain("sales@unrelated-example.com", "www.example.com"))
+
+    @patch.object(scraper, "_fetch_text")
+    def test_extracts_mailto_and_jsonld_email_from_contact_pages(self, fetch):
+        def response(url, timeout=5):
+            if url.endswith("/contact"):
+                return """<a href="mailto:contact@example.com">Email</a>
+                <script type="application/ld+json">{"@type":"Organization","email":"sales@example.com"}</script>"""
+            return ""
+        fetch.side_effect = response
+        sources = scraper._email_sources_from_site("https://example.com")
+        self.assertEqual({item["email"] for item in sources}, {"contact@example.com", "sales@example.com"})
+        self.assertTrue(all(item["source_type"] == "public_contact_page" for item in sources))
+
+
+
 if __name__ == "__main__":
     unittest.main()
