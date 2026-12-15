@@ -357,7 +357,9 @@ def remove_prospect_from_pool(prospect_pool: list, email_addr: str, domain: str)
     ]
 
 
-def dispatch_due_followups(commander: EmailCommander, crm_data: dict, now=None) -> Dict[str, int]:
+def dispatch_due_followups(
+    commander: EmailCommander, crm_data: dict, now=None, max_sends: int = MAX_SENDS_PER_CYCLE
+) -> Dict[str, int]:
     """Send due Day 3/7 messages only after inbound and compliance checks."""
     if commander.audit_mode:
         return {"sent": 0, "cancelled": 0}
@@ -374,6 +376,8 @@ def dispatch_due_followups(commander: EmailCommander, crm_data: dict, now=None) 
                 cancelled += cancel_pending_followups(lead, "COMPLIANCE_POSTAL_ADDRESS_MISSING")
         return {"sent": 0, "cancelled": cancelled}
     for lead in crm_data.get("leads", []):
+        if sent >= max(0, min(int(max_sends), CYCLE_SEND_CAP)):
+            break
         if not isinstance(lead, dict):
             continue
         email_addr = str(lead.get("email", "")).strip().lower()
@@ -491,7 +495,7 @@ def run_agency_cycle() -> Dict[str, Any]:
     else:
         recovery.observe("Closer", "HEALTHY", "Gmail SMTP/IMAP authentication verified")
     inbound_stats = process_inbound_replies(commander, crm_state)
-    followup_stats = dispatch_due_followups(commander, crm_state)
+    followup_stats = dispatch_due_followups(commander, crm_state, max_sends=CYCLE_SEND_CAP)
     print(f"[*] Inbound replies: {inbound_stats['replies_processed']} | Duplicates skipped: {inbound_stats['duplicates_skipped']}")
 
     # SerpApi has a bounded monthly allowance. Reserve a margin for the no-send
@@ -658,7 +662,7 @@ def run_agency_cycle() -> Dict[str, Any]:
             crm_state["lead_search_cursor"] = (search_cursor + 1) % len(query_catalog)
     try:
         # Permit at most two first-contact attempts per cycle; the rolling reputation cap remains the global 24-hour ceiling.
-        cycle_cap = max(0, min(int(os.getenv("MAX_SENDS_PER_CYCLE", str(MAX_SENDS_PER_CYCLE))), CYCLE_SEND_CAP))
+        cycle_cap = max(0, min(int(os.getenv("MAX_SENDS_PER_CYCLE", str(MAX_SENDS_PER_CYCLE))), CYCLE_SEND_CAP) - int(followup_stats.get("sent", 0)))
     except ValueError:
         cycle_cap = 0
     # Derive the rolling 24-hour ceiling from 30-day sender outcomes.
