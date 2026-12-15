@@ -420,6 +420,42 @@ def dispatch_due_followups(commander: EmailCommander, crm_data: dict, now=None) 
     return {"sent": sent, "cancelled": cancelled}
 
 
+
+def recover_untouched_held_crm_prospects(crm_state: dict, prospect_pool: list) -> tuple[list, int]:
+    """Move only never-contacted HELD CRM rows back into the live qualification queue."""
+    attempts = crm_state.setdefault("outreach_attempts", [])
+    attempted_emails = {str(x.get("email", "")).strip().lower() for x in attempts if isinstance(x, dict) and x.get("email")}
+    attempted_domains = {str(x.get("domain", "")).strip().lower() for x in attempts if isinstance(x, dict) and x.get("domain")}
+    suppressed = {str(x).strip().lower() for x in crm_state.get("suppression_list", [])}
+    pool = [x for x in (prospect_pool or []) if isinstance(x, dict)]
+    known = {(str(x.get("email", "")).strip().lower(), str(x.get("domain", "")).strip().lower()) for x in pool}
+    retained = []
+    recovered = 0
+    for lead in crm_state.get("leads", []):
+        if not isinstance(lead, dict):
+            retained.append(lead)
+            continue
+        status = str(lead.get("status", "")).strip().upper()
+        email_addr = str(lead.get("email", "")).strip().lower()
+        domain = str(lead.get("domain", "")).strip().lower()
+        untouched = (
+            status in {"HELD", "LEAD_HELD", "HELD_COMPLIANCE"}
+            and email_addr and domain and not lead.get("pitched_at")
+            and email_addr not in attempted_emails and domain not in attempted_domains
+            and email_addr not in suppressed
+        )
+        if untouched:
+            key = (email_addr, domain)
+            if key not in known:
+                pool.append(lead)
+                known.add(key)
+            recovered += 1
+        else:
+            retained.append(lead)
+    crm_state["leads"] = retained
+    return pool, recovered
+
+
 def run_agency_cycle() -> Dict[str, Any]:
     cycle_started_at = datetime.now(timezone.utc).isoformat()
     supervisor_events = []
@@ -521,36 +557,15 @@ def run_agency_cycle() -> Dict[str, Any]:
             new_platform_opportunities.append(opportunity)
     crm_state["platform_opportunities"] = platform_opportunities[-1000:]
 
-    # Recover legacy HELD CRM rows into the requalification queue, but never
-    # recycle anything with a prior pitch, send attempt, or suppression.
-    # Keep discovered but not-yet-contacted records in the encrypted CRM.
+    # Recover only never-contacted HELD records; attempted, pitched, and
+    # suppressed prospects remain excluded from all first-contact paths.
     prospect_pool = crm_state.setdefault("prospect_pool", [])
     if not isinstance(prospect_pool, list):
         prospect_pool = []
-        crm_state["prospect_pool"] = prospect_pool
-    outreach_attempts = crm_state.setdefault("outreach_attempts", [])
-    attempted_email_set = {str(item.get("email", "")).strip().lower() for item in outreach_attempts if isinstance(item, dict) and item.get("email")}
-    attempted_domain_set = {str(item.get("domain", "")).strip().lower() for item in outreach_attempts if isinstance(item, dict) and item.get("domain")}
-    suppressed = {str(x).strip().lower() for x in crm_state.get("suppression_list", [])}
-    recovered_held = []
-    retained_crm_leads = []
-    for prior in crm_state.get("leads", []):
-        if not isinstance(prior, dict):
-            retained_crm_leads.append(prior)
-            continue
-        status = str(prior.get("status", "")).strip().upper()
-        email_addr = str(prior.get("email", "")).strip().lower()
-        domain = str(prior.get("domain", "")).strip().lower()
-        is_held = status in {"HELD", "LEAD_HELD", "HELD_COMPLIANCE"}
-        untouched = not prior.get("pitched_at") and email_addr not in attempted_email_set and domain not in attempted_domain_set and email_addr not in suppressed
-        if is_held and untouched and email_addr and domain:
-            recovered_held.append(prior)
-        else:
-            retained_crm_leads.append(prior)
-    if recovered_held:
-        crm_state["leads"] = retained_crm_leads
-        prospect_pool.extend(recovered_held)
-        print(f"[CRM REQUALIFICATION] Recovered {len(recovered_held)} untouched HELD prospect(s) for fresh official-site review.")
+    prospect_pool, recovered_held_count = recover_untouched_held_crm_prospects(crm_state, prospect_pool)
+    crm_state["prospect_pool"] = prospect_pool
+    if recovered_held_count:
+        print(f"[CRM REQUALIFICATION] Recovered {recovered_held_count} untouched HELD prospect(s) for fresh official-site review.")
     existing_emails = {str(l.get("email", "")).strip().lower() for l in crm_state.get("leads", [])}
     existing_domains = {str(l.get("domain", "")).strip().lower() for l in crm_state.get("leads", []) if l.get("domain")}
 
