@@ -107,6 +107,10 @@ class WatchdogTests(unittest.TestCase):
                 "success": True, "chargeable": True, "order_created": False,
                 "nowpayments_called": False, "package": {"valid": True, "amount_usd": 199},
             }).encode()),
+            Response(json.dumps({
+                "success": True, "chargeable": False, "order_created": False,
+                "nowpayments_called": False, "package": {"valid": True, "amount_usd": 499},
+            }).encode()),
         ]
         with patch.dict("os.environ", {
             "AUDITOS_CHECKOUT_API": "https://web-audit-pi.vercel.app/api/create-order",
