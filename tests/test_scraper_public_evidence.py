@@ -72,5 +72,50 @@ class TestScraperPublicEvidence(unittest.TestCase):
 
 
 
+    @patch.object(scraper, "is_valid_email_and_mx", return_value=True)
+    @patch.object(scraper, "verify_business_country", return_value={
+        "country": "", "country_name": "", "country_verified": False,
+        "country_source": "", "country_tld_hint": "", "country_tld_hint_only": False,
+    })
+    @patch.object(scraper, "_fetch_text")
+    def test_refresh_held_us_dentist_with_jsonld_and_custom_mx_email(self, fetch, _osm, _mx):
+        fetch.return_value = '''<title>Acme Dental Clinic</title>
+        <script type="application/ld+json">
+        {"@type":"Dentist","address":{"@type":"PostalAddress","addressCountry":"US"}}
+        </script>'''
+        lead = {
+            "domain": "acmedental.com",
+            "email": "office@acmedental.com",
+            "email_source_url": "https://acmedental.com/contact",
+            "source_url": "https://acmedental.com",
+            "business_name": "Acme Dental Clinic",
+            "status": "HELD_COMPLIANCE",
+        }
+        result = scraper.refresh_us_prospect_evidence(lead)
+        self.assertTrue(result["country_verified"])
+        self.assertTrue(result["mx_verified"])
+        self.assertTrue(result["subscriber_verified"])
+        self.assertEqual(lead["country_code"], "US")
+        self.assertEqual(lead["subscriber_type"], "corporate")
+
+    @patch.object(scraper, "is_valid_email_and_mx", return_value=False)
+    @patch.object(scraper, "verify_business_country", return_value={
+        "country": "", "country_name": "", "country_verified": False,
+        "country_source": "", "country_tld_hint": "", "country_tld_hint_only": False,
+    })
+    @patch.object(scraper, "_fetch_text")
+    def test_refresh_does_not_promote_gmail_or_missing_mx(self, fetch, _osm, _mx):
+        fetch.return_value = '''<title>Acme Dental Clinic</title>
+        <script type="application/ld+json">{"@type":"Dentist","address":{"addressCountry":"US"}}</script>'''
+        lead = {
+            "domain": "acmedental.com", "email": "office@gmail.com",
+            "email_source_url": "https://acmedental.com/contact",
+            "source_url": "https://acmedental.com", "business_name": "Acme Dental Clinic",
+        }
+        result = scraper.refresh_us_prospect_evidence(lead)
+        self.assertFalse(result["subscriber_verified"])
+        self.assertNotEqual(lead.get("subscriber_type"), "corporate")
+
+
 if __name__ == "__main__":
     unittest.main()
