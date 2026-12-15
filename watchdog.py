@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from supabase_url import normalize_supabase_base
 
 
 def _safe(value):
@@ -111,7 +112,7 @@ def _rolling_send_health(state):
 
 
 def _check_supabase():
-    base = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    base = normalize_supabase_base(os.getenv("SUPABASE_URL", ""))
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not base or not key:
         raise RuntimeError("Supabase URL or service-role key unavailable")
