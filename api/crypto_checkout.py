@@ -7,6 +7,7 @@ TURNSTILE_SECRET_KEY. Never expose these to browser code.
 """
 import json
 import os
+from supabase_url import normalize_supabase_base
 import re
 import urllib.error
 import urllib.parse
@@ -88,9 +89,7 @@ def _request_json(url, method="GET", payload=None, headers=None, timeout=15):
 
 
 def _supabase(method, resource, payload=None, query="", prefer="return=representation"):
-    base = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
-    while base.lower().endswith("/rest/v1"):
-        base = base[:-8].rstrip("/")
+    base = normalize_supabase_base(os.getenv("SUPABASE_URL", ""))
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
     if not base or not key:
         raise RuntimeError("Payment database is not configured.")
