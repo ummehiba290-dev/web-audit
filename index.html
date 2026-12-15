@@ -269,32 +269,78 @@
       } catch (_) { return ''; }
     }
 
+    function normalizePageSpeedPayload(payload) {
+      const categories = payload.lighthouseResult?.categories || {};
+      const audits = payload.lighthouseResult?.audits || {};
+      const field = payload.loadingExperience?.metrics || payload.originLoadingExperience?.metrics || {};
+      const fv = id => field[id]?.percentile ?? null;
+      const lv = id => audits[id]?.numericValue ?? null;
+      if (typeof categories.performance?.score !== 'number' || typeof categories.seo?.score !== 'number') throw new Error('Measurement response did not contain performance and SEO scores.');
+      return { speed: Math.round(categories.performance.score * 100), seo: Math.round(categories.seo.score * 100), vitals: {
+        lcp_ms: fv('LARGEST_CONTENTFUL_PAINT_MS') ?? lv('largest-contentful-paint'),
+        inp_ms: fv('INTERACTION_TO_NEXT_PAINT') ?? fv('EXPERIMENTAL_INTERACTION_TO_NEXT_PAINT'),
+        cls: fv('CUMULATIVE_LAYOUT_SHIFT_SCORE') ?? lv('cumulative-layout-shift'),
+        fcp_ms: fv('FIRST_CONTENTFUL_PAINT_MS') ?? lv('first-contentful-paint'),
+        ttfb_ms: fv('EXPERIMENTAL_TIME_TO_FIRST_BYTE') ?? lv('server-response-time'),
+        tbt_ms: lv('total-blocking-time'),
+        source: payload.loadingExperience?.metrics ? 'CrUX field data' : 'Lighthouse lab data'
+      }};
+    }
+
     async function fetchPageSpeedMetrics(url) {
+      const proxy = new URL('https://web-audit-pi.vercel.app/api/pagespeed');
+      proxy.searchParams.set('url', url);
+      let proxyError;
+      try {
+        const response = await fetch(proxy.toString(), { signal: AbortSignal.timeout(35000) });
+        const payload = await response.json();
+        if (!response.ok || payload.success !== true) throw new Error(payload.error || 'PageSpeed proxy returned HTTP ' + response.status);
+        return { speed: payload.speed, seo: payload.seo, vitals: payload.vitals || {}, cached: Boolean(payload.cached) };
+      } catch (error) { proxyError = error; }
+
+      // Secondary fallback for GitHub Pages previews or a temporary proxy outage.
+      // This unauthenticated browser request remains quota-limited by Google.
       const endpoint = new URL('https://www.googleapis.com/pagespeedonline/v5/runPagespeed');
       endpoint.searchParams.set('url', url);
       endpoint.searchParams.set('strategy', 'mobile');
       endpoint.searchParams.append('category', 'performance');
       endpoint.searchParams.append('category', 'seo');
-      let response;
-      let lastError;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        try {
-          response = await fetch(endpoint.toString(), { signal: AbortSignal.timeout(25000) });
-          if (response.ok) break;
-          const error = new Error('PageSpeed Insights returned HTTP ' + response.status);
-          if (response.status !== 429 && response.status < 500) throw error;
-          lastError = error;
-        } catch (error) {
-          lastError = error;
-          if (!/429|HTTP 5\d\d|Failed to fetch|NetworkError/i.test(String(error.message || error))) throw error;
-        }
-        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 1000 * (2 ** attempt)));
+      try {
+        const response = await fetch(endpoint.toString(), { signal: AbortSignal.timeout(25000) });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error?.message || 'PageSpeed Insights returned HTTP ' + response.status);
+        return normalizePageSpeedPayload(payload);
+      } catch (directError) {
+        throw new Error('PageSpeed proxy unavailable (' + String(proxyError?.message || proxyError) +
+          '); direct fallback unavailable (' + String(directError?.message || directError) + ').');
       }
-      if (!response || !response.ok) throw lastError || new Error('PageSpeed Insights is temporarily unavailable.');
-      const payload = await response.json();
-      const categories = payload.lighthouseResult?.categories || {};
-      if (typeof categories.performance?.score !== 'number' || typeof categories.seo?.score !== 'number') throw new Error('Measurement response did not contain performance and SEO scores.');
-      return { speed: Math.round(categories.performance.score * 100), seo: Math.round(categories.seo.score * 100) };
+    }
+
+    function renderPageSpeedVitals(vitals) {
+      let panel = document.getElementById('pageSpeedVitals');
+      if (!panel) {
+        panel = document.createElement('section');
+        panel.id = 'pageSpeedVitals';
+        panel.className = 'glass rounded-2xl p-6';
+        document.getElementById('resultsDashboard').querySelector('.grid').insertAdjacentElement('afterend', panel);
+      }
+      panel.replaceChildren();
+      const heading = document.createElement('h3');
+      heading.className = 'text-lg font-bold text-white mb-1';
+      heading.textContent = 'Core Web Vitals & Lab Metrics';
+      const source = document.createElement('p');
+      source.className = 'text-xs text-slate-400 mb-4';
+      source.textContent = 'Source: ' + String(vitals?.source || 'PageSpeed Insights') + '. Missing values are not reported as scores.';
+      const values = document.createElement('div');
+      values.className = 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3';
+      [['LCP','lcp_ms','ms'],['INP','inp_ms','ms'],['CLS','cls',''],['FCP','fcp_ms','ms'],['TTFB','ttfb_ms','ms'],['TBT','tbt_ms','ms']].forEach(([label,key,unit]) => {
+        const item = document.createElement('div'); item.className = 'rounded-xl bg-slate-900/80 border border-slate-700 p-3';
+        const name = document.createElement('div'); name.className = 'text-xs text-slate-400'; name.textContent = label;
+        const value = document.createElement('div'); value.className = 'font-bold text-emerald-300 mt-1';
+        const raw = vitals?.[key]; value.textContent = raw === null || raw === undefined ? 'Not available' : String(raw) + unit;
+        item.append(name,value); values.appendChild(item);
+      });
+      panel.append(heading,source,values);
     }
 
     async function runLightweightDiagnostics(url) {
@@ -369,6 +415,7 @@
         auditedDomain.textContent = new URL(url).hostname;
         document.getElementById('scoreSpeed').textContent = metrics.speed + '/100';
         document.getElementById('scoreSeo').textContent = metrics.seo + '/100';
+        renderPageSpeedVitals(metrics.vitals || {});
         document.getElementById('scoreAi').textContent = 'N/A';
         document.getElementById('scoreLoss').textContent = 'Not measured';
         document.getElementById('modalDomain').value = url;
