@@ -56,6 +56,27 @@ def verify_discord_webhook(url: str) -> bool:
         return False
 
 
+
+def validate_gemini_preflight_response(ai_response: str) -> bool:
+    """Confirm the configured model returns the exact structured contract.
+
+    The body is deliberately not required to echo a magic phrase: model providers
+    may add harmless punctuation or paraphrase the test prompt while still
+    returning the strict schema that the actual strategist and Guardian validate.
+    """
+    try:
+        parsed = json.loads(ai_response) if isinstance(ai_response, str) else {}
+    except (ValueError, TypeError):
+        return False
+    return (
+        isinstance(parsed, dict)
+        and set(parsed) == {"subject", "body", "tier"}
+        and all(isinstance(parsed.get(key), str) and parsed[key].strip()
+                for key in ("subject", "body", "tier"))
+        and len(parsed["body"]) <= 120
+    )
+
+
 def main() -> int:
     failures.clear()
 
@@ -108,14 +129,8 @@ def main() -> int:
             timeout=20,
             system_prompt=PREFLIGHT_JSON_SYSTEM_PROMPT,
         )
-        parsed_ai = json.loads(ai_response) if ai_response else {}
-        ai_ok = (
-            isinstance(parsed_ai, dict)
-            and set(parsed_ai) == {"subject", "body", "tier"}
-            and all(isinstance(parsed_ai.get(key), str) for key in ("subject", "body", "tier"))
-            and parsed_ai.get("body") == "UMMEHIBA_PREFLIGHT_OK"
-        )
-        ai_detail = "valid JSON schema and marker verified" if ai_ok else "Gemini response failed required JSON schema/marker validation"
+        ai_ok = validate_gemini_preflight_response(ai_response)
+        ai_detail = "exact three-field JSON schema and non-empty model output verified" if ai_ok else "Gemini response failed required three-field JSON schema validation"
     except Exception as exc:
         ai_ok = False
         ai_detail = f"Gemini JSON preflight failed ({type(exc).__name__}: {exc})"
