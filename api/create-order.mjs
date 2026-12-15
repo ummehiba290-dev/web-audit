@@ -154,7 +154,6 @@ export default async function handler(req, res) {
       const packageValid = Object.prototype.hasOwnProperty.call(ALLOWED_PACKAGES, packageCode);
       const readiness = {
         enable_live_checkout: process.env.ENABLE_LIVE_CHECKOUT !== 'false',
-        fulfillment_worker_ready: process.env.FULFILLMENT_WORKER_READY === 'true',
         nowpayments_api_key: Boolean(String(process.env.NOWPAYMENTS_API_KEY || '').trim()),
         nowpayments_ipn_secret: Boolean(String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim()),
         crypto_webhook_url: /^https:\/\//i.test(String(process.env.CRYPTO_WEBHOOK_URL || process.env.CRYPTOWEBHOOK_URL || '').trim()),
@@ -167,7 +166,6 @@ export default async function handler(req, res) {
       if (!readiness.supabase_url) readiness.missing_variables.push('SUPABASE_URL');
       if (!readiness.supabase_service_role_key) readiness.missing_variables.push('SUPABASE_SERVICE_ROLE_KEY');
       if (!readiness.crypto_webhook_url) readiness.missing_variables.push('CRYPTO_WEBHOOK_URL (valid HTTPS URL)');
-      readiness.live_checkout_allowed = process.env.ENABLE_LIVE_CHECKOUT !== 'false' && readiness.missing_variables.length === 0;
       let supabaseRpc = false;
       if (readiness.supabase_url && readiness.supabase_service_role_key) {
         const probeHash = createHash('sha256').update('auditos-preflight:').update(randomUUID()).digest('hex');
@@ -176,6 +174,7 @@ export default async function handler(req, res) {
         });
         supabaseRpc = result === true;
       }
+      readiness.live_checkout_allowed = process.env.ENABLE_LIVE_CHECKOUT !== 'false' && readiness.missing_variables.length === 0 && supabaseRpc;
       return reply(res, 200, {
         success: packageValid && supabaseRpc,
         mode: 'SAFE_PREFLIGHT', chargeable: false, order_created: false, nowpayments_called: false,
@@ -186,7 +185,6 @@ export default async function handler(req, res) {
     }
     if (body.action !== 'create') throw Object.assign(new Error('Unsupported checkout action.'), { statusCode: 400 });
     const values = validatePayload(body);
-    await verifyTurnstile(String(body.turnstile_token || ''), String(req.headers['x-forwarded-for'] || '').split(',')[0].trim());
 
     if (process.env.ENABLE_LIVE_CHECKOUT === 'false') {
       throw Object.assign(new Error('Live checkout is disabled by the emergency kill-switch.'), { statusCode: 503, code: 'LIVE_CHECKOUT_KILL_SWITCH' });
@@ -205,6 +203,7 @@ export default async function handler(req, res) {
     if (!supabaseKey) missing.push('SUPABASE_SERVICE_ROLE_KEY');
     if (!callbackValid) missing.push('CRYPTO_WEBHOOK_URL (valid HTTPS URL)');
     if (missing.length) throw Object.assign(new Error('Checkout configuration incomplete: ' + missing.join(', ')), { statusCode: 503, code: 'MISSING_CHECKOUT_CONFIG', missing_variables: missing });
+    await verifyTurnstile(String(body.turnstile_token || ''), String(req.headers['x-forwarded-for'] || '').split(',')[0].trim());
 
     orderId = randomUUID();
     await supabaseRequest('POST', 'client_orders', {
