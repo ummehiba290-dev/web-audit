@@ -78,14 +78,33 @@ def _request_json(url, method="GET", payload=None, headers=None, timeout=15):
         request_headers["Content-Type"] = "application/json"
     request_headers.update(headers or {})
     request = urllib.request.Request(url, data=data, headers=request_headers, method=method)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        raw = response.read(256000)
-        if response.status < 200 or response.status >= 300:
-            raise RuntimeError("Upstream provider returned a non-success response.")
-        parsed = json.loads(raw.decode("utf-8"))
-        if not isinstance(parsed, (dict, list)):
-            raise RuntimeError("Upstream provider response was invalid.")
-        return parsed
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read(256000)
+            if response.status < 200 or response.status >= 300:
+                raise RuntimeError("Upstream provider returned a non-success response.")
+    except urllib.error.HTTPError as exc:
+        raw = exc.read(16000)
+        try:
+            provider_error = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            provider_error = {"message": raw.decode("utf-8", errors="replace")[:1000]}
+        details = json.dumps(provider_error, ensure_ascii=False).lower()
+        parsed_url = urllib.parse.urlparse(url)
+        if (parsed_url.hostname == "api.nowpayments.io" and parsed_url.path == "/v1/invoice"
+                and re.search(r"usdtbsc|bep.?20|bsc", details)
+                and re.search(r"wallet|address|currency|coin|payout|not available|not enabled|not configured|unsupported", details)):
+            raise RuntimeError(
+                "NOWPAYMENTS_USDTBSC_NOT_CONFIGURED: NOWPayments cannot create a USDT-BEP20 "
+                "(usdtbsc) invoice for this merchant account. Check that USDT on BNB Smart Chain "
+                "is enabled and the merchant receiving/settlement wallet is configured in NOWPayments, then retry."
+            ) from exc
+        message = provider_error.get("message") or provider_error.get("error") or "Upstream provider rejected the request."
+        raise RuntimeError("NOWPAYMENTS_UPSTREAM_ERROR: " + str(message)[:300]) from exc
+    parsed = json.loads(raw.decode("utf-8"))
+    if not isinstance(parsed, (dict, list)):
+        raise RuntimeError("Upstream provider response was invalid.")
+    return parsed
 
 
 def _supabase(method, resource, payload=None, query="", prefer="return=representation"):
@@ -171,7 +190,7 @@ def _create_checkout(payload, remote_ip):
             payload={
                 "price_amount": str(price),
                 "price_currency": "usd",
-                "pay_currency": PAYMENT_CURRENCY,
+                "pay_currency": "usdtbsc",
                 "ipn_callback_url": callback,
                 "order_id": order_id,
                 "order_description": "Ummehiba Enterprises " + package_code.replace("_", " ").title(),
@@ -307,6 +326,20 @@ class handler(BaseHTTPRequestHandler):
         except Exception as exc:
             # Configuration diagnostics name missing variable keys only; never values.
             message = str(exc)
+            if message.startswith("NOWPAYMENTS_USDTBSC_NOT_CONFIGURED:"):
+                _json_response(self, 502, {
+                    "ok": False, "success": False, "status": "PAYMENT_CURRENCY_NOT_CONFIGURED",
+                    "error_code": "NOWPAYMENTS_USDTBSC_NOT_CONFIGURED",
+                    "error": message.split(":", 1)[1].strip(),
+                })
+                return
+            if message.startswith("NOWPAYMENTS_UPSTREAM_ERROR:"):
+                _json_response(self, 502, {
+                    "ok": False, "success": False, "status": "PAYMENT_PROVIDER_ERROR",
+                    "error_code": "NOWPAYMENTS_UPSTREAM_ERROR",
+                    "error": message.split(":", 1)[1].strip(),
+                })
+                return
             if message.startswith("MISSING_CHECKOUT_CONFIG:"):
                 missing = [item.strip() for item in message.split(":", 1)[1].split(",") if item.strip()]
                 _json_response(self, 503, {"ok": False, "status": "CONFIGURATION_REQUIRED", "error_code": "MISSING_CHECKOUT_CONFIG", "missing_variables": missing})
