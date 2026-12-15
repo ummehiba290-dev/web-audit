@@ -29,7 +29,7 @@ EXCLUDED_DIRECTORY_DOMAINS = {
     "yelp.com", "yelp.ca", "yelp.co.uk", "yelp.com.au",
     "clutch.co", "clutch.io", "clearlyrated.com",
     "yellowpages.com", "yellowpages.ca", "yellowpages.co.uk", "yellowpages.com.au",
-    "tradeindia.com", "f6s.com", "educba.com",
+    "tradeindia.com", "f6s.com", "educba.com", "technologyadvice.com", "123dentist.com",
     "businessinsider.com", "entrepreneur.com", "forbes.com", "fortune.com",
     "bloomberg.com", "reuters.com", "cnbc.com", "bbc.com", "cnn.com",
     "nytimes.com", "theguardian.com", "wsj.com", "usatoday.com",
@@ -272,6 +272,15 @@ def refresh_us_prospect_evidence(lead: dict) -> dict:
     domain = extract_actual_domain(str(lead.get("domain") or lead.get("source_url") or ""))
     if not domain:
         return {"country_verified": False, "mx_verified": False, "subscriber_verified": False}
+    blocked_domains = {"technologyadvice.com", "123dentist.com"}
+    if any(domain == blocked or domain.endswith("." + blocked) for blocked in blocked_domains):
+        lead.update({
+            "country_verified": False, "country_code": "", "country": "",
+            "country_source": "blocked_non_smb_or_non_us_domain_policy",
+            "subscriber_type": "unknown", "mx_verified": False,
+        })
+        return {"country_verified": False, "mx_verified": False, "subscriber_verified": False,
+                "country_source": "blocked_non_smb_or_non_us_domain_policy"}
     base_url = "https://" + domain
     try:
         page = html.unescape(_fetch_text(base_url, timeout=7))

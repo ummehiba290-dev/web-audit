@@ -7,6 +7,11 @@ on:
       - ".sales-engine/trigger-once"
   schedule:
     - cron: '17 */2 * * *' # 12 scheduled opportunities per day; GitHub may delay scheduled runs
+  pull_request:
+    branches: [main]
+    paths:
+      - "**.py"
+      - ".github/workflows/agency.yml"
   workflow_dispatch:
     inputs:
       mode:
@@ -30,6 +35,7 @@ concurrency:
 
 jobs:
   sales-engine-cycle:
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
@@ -231,30 +237,11 @@ jobs:
 
     
   hunter-smoke:
-    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'hunter-test')
+    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'hunter-test')
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      AUDIT_MODE: 'true'
-      CRM_ENCRYPTION_KEY: ${{ secrets.CRM_ENCRYPTION_KEY }}
-      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-      SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
-      SERPAPI_MONTHLY_SEARCH_CAP: ${{ vars.SERPAPI_MONTHLY_SEARCH_CAP }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY }}
-      GEMINI_MODEL: gemini-4-hydrogen
-      GEMINI_FALLBACK_MODELS: gemini-3.8-flash,gemini-3.5-flash-lite
-      GEMINI_CLIENT_DATA_ALLOWED: ${{ vars.GEMINI_CLIENT_DATA_ALLOWED }}
-      OUTREACH_APPROVED_COUNTRIES: ${{ vars.OUTREACH_APPROVED_COUNTRIES || 'US' }}
-      BUSINESS_POSTAL_ADDRESS: ${{ secrets.BUSINESS_POSTAL_ADDRESS }}
-      BUSINESS_POSTAL_ADDRESS_VERIFIED: ${{ vars.BUSINESS_POSTAL_ADDRESS_VERIFIED || secrets.BUSINESS_POSTAL_ADDRESS_VERIFIED }}
-      UK_B2B_LIA_POLICY_APPROVED: ${{ vars.UK_B2B_LIA_POLICY_APPROVED }}
-      UK_B2B_LIA_REVIEWER: ${{ vars.UK_B2B_LIA_REVIEWER }}
-      UK_B2B_LIA_REVIEWED_AT: ${{ vars.UK_B2B_LIA_REVIEWED_AT }}
-      DISCORD_BOSS_WEBHOOK: ${{ secrets.DISCORD_BOSS_WEBHOOK }}
-      DEAL_LOCK_WEBHOOK: ${{ secrets.DEAL_LOCK_WEBHOOK }}
-      BOSS_DISCORD: ${{ secrets.BOSS_DISCORD }}
-      BOSS_DISCORD_WEBHOOK: ${{ secrets.BOSS_DISCORD_WEBHOOK }}
+    # Keep the PR test process hermetic: repository secrets/vars must not alter
+    # compliance, Discord, CRM, or SMTP unit-test behavior.
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -270,10 +257,37 @@ jobs:
       - name: Run unit tests before discovery
         run: python -m unittest discover -s tests -p "test_*.py" -v
       - name: Verify no-send hunter prerequisites
+        if: github.event_name != 'pull_request'
         run: |
           test -n "$CRM_ENCRYPTION_KEY" || { echo "::error::CRM_ENCRYPTION_KEY missing; encrypted CRM cannot be safely loaded."; exit 1; }
           echo "AUDIT_MODE=$AUDIT_MODE; provider rotation may use keyless DDG/Bing; no outbound email dispatch is permitted in this job."
+      - name: Run deterministic offline Hunter smoke on PR
+        if: github.event_name == 'pull_request'
+        run: python -m unittest discover -s tests -p "test_hunter_pr_smoke.py" -v
+
       - name: Execute hunter cycle in audit-only mode
+        if: github.event_name != 'pull_request'
+        env:
+          AUDIT_MODE: 'true'
+          CRM_ENCRYPTION_KEY: ${{ secrets.CRM_ENCRYPTION_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          SERPAPI_MONTHLY_SEARCH_CAP: ${{ vars.SERPAPI_MONTHLY_SEARCH_CAP }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY }}
+          GEMINI_MODEL: gemini-4-hydrogen
+          GEMINI_FALLBACK_MODELS: gemini-3.8-flash,gemini-3.5-flash-lite
+          GEMINI_CLIENT_DATA_ALLOWED: ${{ vars.GEMINI_CLIENT_DATA_ALLOWED }}
+          OUTREACH_APPROVED_COUNTRIES: ${{ vars.OUTREACH_APPROVED_COUNTRIES || 'US' }}
+          BUSINESS_POSTAL_ADDRESS: ${{ secrets.BUSINESS_POSTAL_ADDRESS }}
+          BUSINESS_POSTAL_ADDRESS_VERIFIED: ${{ vars.BUSINESS_POSTAL_ADDRESS_VERIFIED || secrets.BUSINESS_POSTAL_ADDRESS_VERIFIED }}
+          UK_B2B_LIA_POLICY_APPROVED: ${{ vars.UK_B2B_LIA_POLICY_APPROVED }}
+          UK_B2B_LIA_REVIEWER: ${{ vars.UK_B2B_LIA_REVIEWER }}
+          UK_B2B_LIA_REVIEWED_AT: ${{ vars.UK_B2B_LIA_REVIEWED_AT }}
+          DISCORD_BOSS_WEBHOOK: ${{ secrets.DISCORD_BOSS_WEBHOOK }}
+          DEAL_LOCK_WEBHOOK: ${{ secrets.DEAL_LOCK_WEBHOOK }}
+          BOSS_DISCORD: ${{ secrets.BOSS_DISCORD }}
+          BOSS_DISCORD_WEBHOOK: ${{ secrets.BOSS_DISCORD_WEBHOOK }}
         run: python ai_os.py
 
   # Public metrics are deliberately not pushed from scheduled runs: this avoids

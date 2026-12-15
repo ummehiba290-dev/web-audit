@@ -116,10 +116,32 @@ def _hold_reason_counts(value) -> dict:
 
 def _sales_engine_run_row(metrics: Dict[str, Any], details: Dict[str, Any]) -> dict:
     discovered = max(0, int(details.get("discovered_this_run", details.get("hunted_total", metrics.get("total_leads_analyzed", 0))) or 0))
-    ready = max(0, int(details.get("prospects_ready_for_dispatch", metrics.get("prospects_ready_for_dispatch", 0)) or 0))
+    sent = max(0, int(details.get("emails_sent_count", details.get("audit_os_pitches_dispatched", 0)) or 0))
+    ready = max(
+        sent,
+        max(0, int(details.get("ready_before_send", details.get("prospects_ready_for_dispatch", metrics.get("prospects_ready_for_dispatch", 0))) or 0)),
+    )
     mx_verified = max(0, int(details.get("mx_verified_count", 0) or 0))
     mx_failed = max(0, int(details.get("mx_failed_count", max(0, discovered - mx_verified)) or 0))
-    held = max(0, int(details.get("held_count", max(0, int(details.get("prospects_reviewed_this_cycle", 0) or 0) - ready)) or 0))
+    crm_records = details.get("crm_prospect_snapshot")
+    has_crm_snapshot = isinstance(crm_records, list)
+    held_records = [
+        item for item in crm_records
+        if isinstance(item, dict) and str(item.get("status", "")).upper() in {"HELD", "LEAD_HELD", "HELD_COMPLIANCE"}
+    ] if has_crm_snapshot else []
+    held = len(held_records) if has_crm_snapshot else max(0, int(details.get("held_count", max(0, int(details.get("prospects_reviewed_this_cycle", 0) or 0) - ready)) or 0))
+    reason_counts = {}
+    for item in held_records:
+        reason = str(item.get("eligibility_reason") or item.get("outreach_readiness_reason") or "held_reason_unclassified")
+        reason = re.sub(r"[^a-z0-9_]+", "_", reason.casefold()).strip("_")[:64] or "held_reason_unclassified"
+        reason_counts[reason] = reason_counts.get(reason, 0) + 1
+    transition_summary = details.get("requalification_transition_summary", {})
+    if isinstance(transition_summary, dict):
+        safe_summary = {
+            key: max(0, int(transition_summary.get(key, 0) or 0))
+            for key in ("previously_held_total", "transitioned_to_ready", "remained_held", "excluded_or_suppressed")
+        }
+        print("[CRM REQUALIFICATION SUMMARY] " + json.dumps(safe_summary, sort_keys=True))
     run_id = str(os.getenv("GITHUB_RUN_ID") or ("manual-" + uuid.uuid4().hex))
     attempt = str(os.getenv("GITHUB_RUN_ATTEMPT", "1"))
     return {
@@ -129,9 +151,9 @@ def _sales_engine_run_row(metrics: Dict[str, Any], details: Dict[str, Any]) -> d
         "held_count": held,
         "mx_verified_count": mx_verified,
         "mx_failed_count": mx_failed,
-        "emails_sent_count": max(0, int(details.get("emails_sent_count", details.get("audit_os_pitches_dispatched", 0)) or 0)),
+        "emails_sent_count": sent,
         "bounces_count": max(0, int(details.get("bounces_count", 0) or 0)),
-        "hold_reason_counts": _hold_reason_counts(details.get("hold_reason_counts", details.get("compliance_skip_reasons", {}))),
+        "hold_reason_counts": reason_counts if has_crm_snapshot else _hold_reason_counts(details.get("hold_reason_counts", details.get("compliance_skip_reasons", {})),),
     }
 
 

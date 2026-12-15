@@ -26,7 +26,11 @@ def policy_supported_country_names() -> set[str]:
 
 
 def _verified_osm_country(lead: dict) -> str:
-    """Read ISO country data only when its OSM/Nominatim provenance is explicit."""
+    """Read verified OSM or explicitly corroborated first-party US evidence."""
+    domain = str(lead.get("domain") or lead.get("source_url") or "").strip().lower().split("/")[0].removeprefix("www.").rstrip(".")
+    blocked_domains = {"technologyadvice.com", "123dentist.com"}
+    if domain and any(domain == blocked or domain.endswith("." + blocked) for blocked in blocked_domains):
+        return ""
     evidence = lead.get("country_evidence")
     evidence = evidence if isinstance(evidence, dict) else {}
     source = str(
@@ -56,12 +60,20 @@ def _verified_osm_country(lead: dict) -> str:
         return normalise_country(code)
     # Accept only explicitly implemented first-party US jurisdiction evidence.
     # TLD hints and unprovenanced country strings remain non-authoritative.
-    if any(token in source for token in (
+    first_party_us_sources = (
         "official_site_jsonld_address_country",
         "official_site_us_state_zip",
         "official_site_city_state_target",
-    )):
-        return "united states" if normalise_country(code) in {"united states", "us", "usa"} else ""
+    )
+    if source.startswith(first_party_us_sources):
+        # This contract intentionally accepts scraper.py's exact first-party
+        # provenance even when Nominatim returned an empty result. A ccTLD,
+        # bare country field, or generic website claim is not sufficient.
+        if normalise_country(code) not in {"united states", "us", "usa"}:
+            return ""
+        if lead.get("country_verified") is not True:
+            return ""
+        return "united states"
     return ""
 
 
