@@ -834,6 +834,11 @@ def run_agency_cycle() -> Dict[str, Any]:
                 if isinstance(lead.get("legitimate_interests_assessment"), dict) else "",
             "consent_evidence_recorded": bool(lead.get("consent_evidence")),
         }
+        was_ready_before_cycle = (
+            str(lead.get("status", "")).upper() == "READY_FOR_DISPATCH"
+            and lead.get("outreach_ready") is True
+            and lead.get("guardian_draft_validated") is True
+        )
         lead["outreach_ready"] = False
         lead["outreach_readiness_reason"] = compliance_reason if not compliant else "Awaiting website and AI draft checks"
         if not compliant:
@@ -887,11 +892,6 @@ def run_agency_cycle() -> Dict[str, Any]:
         lead["guardian_draft_validated"] = True
         lead["outreach_ready"] = True
         lead["outreach_readiness_reason"] = "Compliance, website, and personalized-draft checks passed"
-        was_ready_before_cycle = (
-            str(lead.get("status", "")).upper() == "READY_FOR_DISPATCH"
-            and lead.get("outreach_ready") is True
-            and lead.get("guardian_draft_validated") is True
-        )
         # Only production candidates that pass every gate enter the live dispatch queue.
         if not commander.audit_mode:
             if not was_ready_before_cycle:
