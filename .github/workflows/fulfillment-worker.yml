@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   deliver:
-    if: (github.event_name == 'schedule' && vars.FULFILLMENT_WORKER_READY == 'true') || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'process-paid-orders' && vars.FULFILLMENT_WORKER_READY == 'true')
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'process-paid-orders')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
