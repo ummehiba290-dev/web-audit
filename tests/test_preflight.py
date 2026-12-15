@@ -55,5 +55,19 @@ class TestProductionPreflight(unittest.TestCase):
         urlopen.assert_not_called()
 
 
+    def test_gemini_preflight_accepts_valid_schema_without_exact_marker_echo(self):
+        self.assertTrue(preflight.validate_gemini_preflight_response(
+            '{"subject":"Preflight","body":"Structured response verified.","tier":"test"}'
+        ))
+
+    def test_gemini_preflight_rejects_missing_fields_or_unbounded_body(self):
+        self.assertFalse(preflight.validate_gemini_preflight_response(
+            '{"subject":"Preflight","body":"ok"}'
+        ))
+        self.assertFalse(preflight.validate_gemini_preflight_response(
+            '{"subject":"Preflight","body":"' + ('x' * 121) + '","tier":"test"}'
+        ))
+
+
 if __name__ == "__main__":
     unittest.main()
