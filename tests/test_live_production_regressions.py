@@ -14,6 +14,12 @@ class LiveProductionRegressionTests(unittest.TestCase):
         step = workflow.split("- name: Save encrypted CRM state for the next cycle", 1)[1].split("- name:", 1)[0]
         self.assertIn("if: always()", step)
 
+    def test_agency_workflow_saves_crm_cache_after_cycle_failure(self):
+        from pathlib import Path
+        workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "agency.yml").read_text(encoding="utf-8")
+        step = workflow.split("- name: Save encrypted CRM state for the next cycle", 1)[1].split("- name:", 1)[0]
+        self.assertIn("if: always()", step)
+
     def test_post_send_cycle_summary_json_serialization(self):
         output = StringIO()
         with redirect_stdout(output):
