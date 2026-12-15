@@ -62,12 +62,12 @@ class TestScraperPublicEvidence(unittest.TestCase):
     def test_extracts_mailto_and_jsonld_email_from_contact_pages(self, fetch):
         def response(url, timeout=5):
             if url.endswith("/contact"):
-                return """<a href="mailto:contact@example.com">Email</a>
-                <script type="application/ld+json">{"@type":"Organization","email":"sales@example.com"}</script>"""
+                return """<a href="mailto:contact@acmehealth.com">Email</a>
+                <script type="application/ld+json">{"@type":"Organization","email":"sales@acmehealth.com"}</script>"""
             return ""
         fetch.side_effect = response
-        sources = scraper._email_sources_from_site("https://example.com")
-        self.assertEqual({item["email"] for item in sources}, {"contact@example.com", "sales@example.com"})
+        sources = scraper._email_sources_from_site("https://acmehealth.com")
+        self.assertEqual({item["email"] for item in sources}, {"contact@acmehealth.com", "sales@acmehealth.com"})
         self.assertTrue(all(item["source_type"] == "public_contact_page" for item in sources))
 
 
