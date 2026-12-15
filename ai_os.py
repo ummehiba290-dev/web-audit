@@ -5,7 +5,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional
 
 from crypto_guard import CryptoGuard
-from scraper import discover_verified_leads, discover_osm_b2b_leads, extract_actual_domain, get_serpapi_account_info
+from scraper import discover_verified_leads, discover_osm_b2b_leads, extract_actual_domain, get_serpapi_account_info, LAST_DISCOVERY_HOLD_REASONS
 from researcher import audit_website
 from strategist import generate_pitch, generate_deal_closer_reply
 from commander import EmailCommander
@@ -958,10 +958,11 @@ def run_agency_cycle() -> Dict[str, Any]:
         "compliance_skips_this_cycle": compliance_skips_this_cycle,
         "compliance_skip_reasons": compliance_skip_reasons,
         "mx_verified_count": sum(1 for item in leads_discovered if isinstance(item, dict) and item.get("mx_verified") is True),
-        "mx_failed_count": max(0, len(discovered_domains) - sum(1 for item in leads_discovered if isinstance(item, dict) and item.get("mx_verified") is True)),
+        "mx_failed_count": max(0, int(LAST_DISCOVERY_HOLD_REASONS.get("mx_missing", 0) or 0)),
         "emails_sent_count": pitched_this_cycle,
         "bounces_count": inbound_stats.get("bounces_processed", 0),
-        "hold_reason_counts": compliance_skip_reasons,
+        "hold_reason_counts": {**LAST_DISCOVERY_HOLD_REASONS, **compliance_skip_reasons},
+        "discovered_this_run": len(newly_discovered_domains),
         "run_url": (
             f"{os.getenv('GITHUB_SERVER_URL', 'https://github.com')}/"
             f"{os.getenv('GITHUB_REPOSITORY', 'ummehiba290-dev/web-audit')}/actions/runs/{os.getenv('GITHUB_RUN_ID', '')}"
