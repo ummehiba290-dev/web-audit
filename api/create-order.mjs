@@ -80,8 +80,16 @@ async function fetchJson(url, options = {}) {
       const message = data.message || data.error || data.errors?.[0]?.message ||
         ('Upstream service returned HTTP ' + response.status);
       const service = (() => { try { return new URL(url).hostname; } catch (_) { return 'upstream'; } })();
-      throw Object.assign(new Error(String(message).slice(0, 300)), {
+      const diagnosticText = JSON.stringify(data).toLowerCase();
+      const usdtbscWalletUnavailable = service === 'api.nowpayments.io' &&
+        new URL(url).pathname === '/v1/invoice' &&
+        /usdtbsc|bep.?20|bsc/.test(diagnosticText) &&
+        /(wallet|address|currency|coin|payout|not available|not enabled|not configured|unsupported)/.test(diagnosticText);
+      throw Object.assign(new Error(usdtbscWalletUnavailable
+        ? 'NOWPayments cannot create a USDT-BEP20 (usdtbsc) invoice for this merchant account. Check that USDT on BNB Smart Chain is enabled and the merchant receiving/settlement wallet is configured in NOWPayments, then retry.'
+        : String(message).slice(0, 300)), {
         statusCode: 502,
+        ...(usdtbscWalletUnavailable ? { code: 'NOWPAYMENTS_USDTBSC_NOT_CONFIGURED' } : {}),
         upstream: { service, status: response.status, response: data },
       });
     }
@@ -219,7 +227,7 @@ export default async function handler(req, res) {
         body: JSON.stringify({
           price_amount: values.amount,
           price_currency: 'usd',
-          pay_currency: PAYMENT_CURRENCY,
+          pay_currency: 'usdtbsc',
           ipn_callback_url: callback,
           order_id: orderId,
           order_description: 'Ummehiba Enterprises ' + values.code.replace(/_/g, ' '),
