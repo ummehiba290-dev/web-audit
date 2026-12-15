@@ -115,5 +115,41 @@ class WatchdogTests(unittest.TestCase):
             watchdog._check_checkout()
 
 
+    @patch("watchdog.urllib.request.urlopen")
+    def test_checkout_check_still_posts_both_packages_when_options_cors_is_invalid(self, mocked):
+        import json
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        class Response:
+            status = 200
+            def __init__(self, payload=b"", headers=None):
+                self.payload = payload
+                self.headers = headers or {}
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, _limit=-1): return self.payload
+
+        mocked.side_effect = [
+            Response(headers={"Access-Control-Allow-Origin": "*",
+                              "Access-Control-Allow-Methods": "POST, OPTIONS"}),
+            Response(json.dumps({"success": True, "chargeable": False, "order_created": False,
+                "nowpayments_called": False, "package": {"valid": True, "amount_usd": 199}})
+                .encode(), {"Access-Control-Allow-Origin": "https://ummehiba290-dev.github.io"}),
+            Response(json.dumps({"success": True, "chargeable": False, "order_created": False,
+                "nowpayments_called": False, "package": {"valid": True, "amount_usd": 499}})
+                .encode(), {"Access-Control-Allow-Origin": "https://ummehiba290-dev.github.io"}),
+        ]
+        output = StringIO()
+        with patch.dict("os.environ", {
+            "AUDITOS_CHECKOUT_API": "https://web-audit-pi.vercel.app/api/create-order",
+            "AUDITOS_SITE_ORIGIN": "https://ummehiba290-dev.github.io",
+        }), redirect_stdout(output), self.assertRaisesRegex(RuntimeError, "OPTIONS CORS invalid"):
+            watchdog._check_checkout()
+        self.assertEqual(mocked.call_count, 3)
+        self.assertIn("POST package=199 HTTP 200", output.getvalue())
+        self.assertIn("POST package=499 HTTP 200", output.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
