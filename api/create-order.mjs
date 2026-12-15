@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { normalizeSupabaseBase } from './supabase-url.mjs';
 
 // Vercel Node.js serverless function for USDT-BEP20 invoice creation.
 // All responses, including failures and preflight, carry CORS headers.
@@ -92,7 +93,8 @@ async function fetchJson(url, options = {}) {
 
 async function verifyTurnstile(token, remoteIp) {
   const secret = String(process.env.TURNSTILE_SECRET_KEY || '').trim();
-  if (!secret) {
+  const siteKey = String(process.env.TURNSTILE_SITE_KEY || '').trim();
+  if (!secret || !siteKey || siteKey.startsWith('REPLACE_')) {
     // Graceful degradation: honeypot is checked by validatePayload(), and a
     // durable Supabase RPC enforces an IP-scoped rolling-window limit.
     // Hash the IP with the server-only service key; never persist raw IPs.
@@ -122,11 +124,7 @@ async function verifyTurnstile(token, remoteIp) {
 async function supabaseRequest(method, table, payload, query = '') {
   // Accept either the project root URL or a URL that accidentally already
   // contains /rest/v1 (including duplicated suffixes and trailing slashes).
-  const base = String(process.env.SUPABASE_URL || '')
-    .trim()
-    .replace(/\/+$/, '')
-    .replace(/(?:\/rest\/v1)+$/i, '')
-    .replace(/\/+$/, '');
+  const base = normalizeSupabaseBase(process.env.SUPABASE_URL);
   const key = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   if (!base || !key) throw new Error('Supabase payment database is not configured.');
   const supabaseUrl = base;
@@ -151,6 +149,34 @@ export default async function handler(req, res) {
   let orderId = null;
   try {
     const body = parseBody(req);
+    if (body.action === 'preflight') {
+      const packageCode = String(body.package || '').trim().toUpperCase();
+      const packageValid = Object.prototype.hasOwnProperty.call(ALLOWED_PACKAGES, packageCode);
+      const readiness = {
+        enable_live_checkout: process.env.ENABLE_LIVE_CHECKOUT === 'true',
+        fulfillment_worker_ready: process.env.FULFILLMENT_WORKER_READY === 'true',
+        nowpayments_api_key: Boolean(String(process.env.NOWPAYMENTS_API_KEY || '').trim()),
+        nowpayments_ipn_secret: Boolean(String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim()),
+        crypto_webhook_url: /^https:\/\//i.test(String(process.env.CRYPTO_WEBHOOK_URL || process.env.CRYPTOWEBHOOK_URL || '').trim()),
+        supabase_url: Boolean(normalizeSupabaseBase(process.env.SUPABASE_URL)),
+        supabase_service_role_key: Boolean(String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()),
+      };
+      let supabaseRpc = false;
+      if (readiness.supabase_url && readiness.supabase_service_role_key) {
+        const probeHash = createHash('sha256').update('auditos-preflight:').update(randomUUID()).digest('hex');
+        const result = await supabaseRequest('POST', 'rpc/consume_checkout_rate_limit', {
+          p_ip_hash: probeHash, p_limit: 20, p_window_seconds: 900,
+        });
+        supabaseRpc = result === true;
+      }
+      return reply(res, 200, {
+        success: packageValid && supabaseRpc,
+        mode: 'SAFE_PREFLIGHT', chargeable: false, order_created: false, nowpayments_called: false,
+        package: { code: packageCode, amount_usd: packageValid ? ALLOWED_PACKAGES[packageCode] : null, valid: packageValid },
+        supabase: { connectivity: supabaseRpc, consume_checkout_rate_limit: supabaseRpc },
+        readiness,
+      });
+    }
     if (body.action !== 'create') throw Object.assign(new Error('Unsupported checkout action.'), { statusCode: 400 });
     const values = validatePayload(body);
     await verifyTurnstile(String(body.turnstile_token || ''), String(req.headers['x-forwarded-for'] || '').split(',')[0].trim());
