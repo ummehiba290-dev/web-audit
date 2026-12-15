@@ -562,6 +562,11 @@ def run_agency_cycle() -> Dict[str, Any]:
     prospect_pool = crm_state.setdefault("prospect_pool", [])
     if not isinstance(prospect_pool, list):
         prospect_pool = []
+    # Keep references to every previously-held record for a privacy-safe transition summary.
+    previously_held_records = []
+    for _record in list(crm_state.get("leads", [])) + list(prospect_pool):
+        if isinstance(_record, dict) and str(_record.get("status", "")).upper() in {"HELD", "LEAD_HELD", "HELD_COMPLIANCE"}:
+            previously_held_records.append(_record)
     prospect_pool, recovered_held_count = recover_untouched_held_crm_prospects(crm_state, prospect_pool)
     crm_state["prospect_pool"] = prospect_pool
     outreach_attempts = crm_state.setdefault("outreach_attempts", [])
@@ -772,6 +777,14 @@ def run_agency_cycle() -> Dict[str, Any]:
         crm_state["serpapi_monthly_usage"] = {month_key: monthly_used}
         print(f"[FRESH DISCOVERY] UK/US verified corporate prospects added: {len(fresh_targets)}.")
 
+    # Count already-ready candidates before any send; newly qualified prospects are added below.
+    ready_before_send = sum(
+        1 for item in prospect_pool if isinstance(item, dict)
+        and str(item.get("status", "")).upper() == "READY_FOR_DISPATCH"
+        and item.get("outreach_ready") is True and item.get("guardian_draft_validated") is True
+    )
+    ready_for_dispatch_total = ready_before_send
+
     # Revisit queued prospects even on cycles where no fresh search is scheduled.
     # Do not treat discovery as consent: every contact still passes country,
     # sender-identity, site-audit, suppression and send-mode gates below.
@@ -874,8 +887,15 @@ def run_agency_cycle() -> Dict[str, Any]:
         lead["guardian_draft_validated"] = True
         lead["outreach_ready"] = True
         lead["outreach_readiness_reason"] = "Compliance, website, and personalized-draft checks passed"
+        was_ready_before_cycle = (
+            str(lead.get("status", "")).upper() == "READY_FOR_DISPATCH"
+            and lead.get("outreach_ready") is True
+            and lead.get("guardian_draft_validated") is True
+        )
         # Only production candidates that pass every gate enter the live dispatch queue.
         if not commander.audit_mode:
+            if not was_ready_before_cycle:
+                ready_for_dispatch_total += 1
             lead["status"] = "READY_FOR_DISPATCH"
             lead["ready_for_dispatch_at"] = datetime.now(timezone.utc).isoformat()
         attempt = None
@@ -981,6 +1001,20 @@ def run_agency_cycle() -> Dict[str, Any]:
         for lead in leads
         if lead.get("pitched_at") and str(lead.get("pitched_at", "")) >= cycle_started_at
     ]
+    transition_counts = {"previously_held_total": len(previously_held_records), "transitioned_to_ready": 0, "remained_held": 0, "excluded_or_suppressed": 0}
+    for _record in previously_held_records:
+        _status = str(_record.get("status", "")).upper()
+        _email = str(_record.get("email", "")).strip().lower()
+        if _email in suppressed or _status in {"SUPPRESSED", "ARCHIVED_UNQUALIFIED", "PITCHED", "SEND_FAILED"}:
+            transition_counts["excluded_or_suppressed"] += 1
+        elif _status == "READY_FOR_DISPATCH" and _record.get("outreach_ready") is True and _record.get("guardian_draft_validated") is True:
+            transition_counts["transitioned_to_ready"] += 1
+        elif _status in {"HELD", "LEAD_HELD", "HELD_COMPLIANCE"}:
+            transition_counts["remained_held"] += 1
+        else:
+            transition_counts["excluded_or_suppressed"] += 1
+    print("[CRM REQUALIFICATION SUMMARY] " + json.dumps(transition_counts, sort_keys=True))
+
     cycle_details = {
         "recent_outreach": sent_this_cycle,
         "agent_health": recovery.snapshot(),
@@ -1000,6 +1034,9 @@ def run_agency_cycle() -> Dict[str, Any]:
         "email_ramp_opt_out_rate": ramp_status["opt_out_rate"],
         "prospects_reviewed_this_cycle": prospects_reviewed_this_cycle,
         "prospects_ready_for_dispatch": metrics["prospects_ready_for_dispatch"],
+        "ready_before_send": ready_for_dispatch_total,
+        "crm_prospect_snapshot": [item for item in (list(prospect_pool) + list(crm_state.get("leads", []))) if isinstance(item, dict)],
+        "requalification_transition_summary": transition_counts,
         "us_prospects_ready_for_dispatch": sum(1 for item in prospect_pool if isinstance(item, dict) and str(item.get("country_code", "")).upper() == "US" and str(item.get("status", "")).upper() == "READY_FOR_DISPATCH" and item.get("outreach_ready") is True and item.get("guardian_draft_validated") is True),
         "audit_os_pitches_dispatched": sum(1 for lead in sent_this_cycle if lead.get("audit_os_offer") == "AUDITOS_199_499"),
         "compliance_skips_this_cycle": compliance_skips_this_cycle,
@@ -1008,7 +1045,7 @@ def run_agency_cycle() -> Dict[str, Any]:
         "mx_failed_count": max(0, int(LAST_DISCOVERY_HOLD_REASONS.get("mx_missing", 0) or 0)),
         "emails_sent_count": pitched_this_cycle,
         "bounces_count": inbound_stats.get("bounces_processed", 0),
-        "hold_reason_counts": {**LAST_DISCOVERY_HOLD_REASONS, **compliance_skip_reasons},
+        "hold_reason_counts": {},  # boardroom derives reasons from the full CRM HELD snapshot.
         "discovered_this_run": len(newly_discovered_domains),
         "run_url": (
             f"{os.getenv('GITHUB_SERVER_URL', 'https://github.com')}/"
