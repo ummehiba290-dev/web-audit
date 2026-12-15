@@ -962,7 +962,7 @@ def run_agency_cycle() -> Dict[str, Any]:
         "emails_sent_count": pitched_this_cycle,
         "bounces_count": inbound_stats.get("bounces_processed", 0),
         "hold_reason_counts": {**LAST_DISCOVERY_HOLD_REASONS, **compliance_skip_reasons},
-        "discovered_this_run": len(newly_discovered_domains),
+        "discovered_this_run": len(newly_discovered_domains) + int(LAST_DISCOVERY_HOLD_REASONS.get("no_official_email", 0) or 0) + int(LAST_DISCOVERY_HOLD_REASONS.get("mx_missing", 0) or 0),
         "run_url": (
             f"{os.getenv('GITHUB_SERVER_URL', 'https://github.com')}/"
             f"{os.getenv('GITHUB_REPOSITORY', 'ummehiba290-dev/web-audit')}/actions/runs/{os.getenv('GITHUB_RUN_ID', '')}"
