@@ -53,5 +53,21 @@ class TestSalesEngineRunTelemetry(unittest.TestCase):
         self.assertEqual(row["discovered_count"], 1)
 
 
+    def test_supabase_order_count_network_or_permission_error_returns_unknown(self):
+        from boardroom import _supabase_count
+        from urllib.error import HTTPError
+        with patch.dict(os.environ, {
+            "SUPABASE_URL": "https://example.supabase.co",
+            "SUPABASE_SERVICE_ROLE_KEY": "test-service-role-key",
+        }):
+            with patch("urllib.request.urlopen", side_effect=TimeoutError("network timeout")):
+                self.assertIsNone(_supabase_count("client_orders", {}))
+            with patch("urllib.request.urlopen", side_effect=HTTPError(
+                "https://example.supabase.co/rest/v1/client_orders", 403,
+                "Forbidden", {}, None
+            )):
+                self.assertIsNone(_supabase_count("client_orders", {}))
+
+
 if __name__ == "__main__":
     unittest.main()
