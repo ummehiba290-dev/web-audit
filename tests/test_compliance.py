@@ -229,5 +229,19 @@ class TestOutreachCompliance(unittest.TestCase):
         self.assertIn("OpenStreetMap", reason)
 
 
+    def test_official_site_us_evidence_is_accepted_without_nominatim(self):
+        from compliance import _verified_osm_country
+        lead = {
+            "country": "US", "country_code": "US", "country_verified": True,
+            "country_source": "official_site_jsonld_address_country",
+        }
+        self.assertEqual(_verified_osm_country(lead), "united states")
+
+    def test_unverified_us_tld_or_bare_code_remains_blocked(self):
+        from compliance import _verified_osm_country
+        lead = {"country": "US", "country_code": "US", "country_verified": False, "country_source": "domain_tld_hint"}
+        self.assertEqual(_verified_osm_country(lead), "")
+
+
 if __name__ == "__main__":
     unittest.main()
