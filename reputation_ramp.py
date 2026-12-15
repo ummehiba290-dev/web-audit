@@ -8,14 +8,11 @@ ceiling of 24 first-contact attempts per rolling 24 hours; the ceiling is reache
 """
 from datetime import datetime, timezone, timedelta
 
-BASE_DAILY_CAP = 6
+BASE_DAILY_CAP = 24
 MAX_AUTOMATIC_DAILY_CAP = 24
-RAMP_TIERS = (
-    (500, 24),
-    (250, 20),
-    (100, 15),
-    (30, 10),
-)
+MAX_BOUNCE_RATE = 0.02
+MAX_SPAM_COMPLAINT_RATE = 0.001
+SPAM_COMPLAINT_STATUSES = {"SPAM_COMPLAINT", "COMPLAINT"}
 
 
 def _parse_timestamp(value):
@@ -95,35 +92,29 @@ def evaluate_email_ramp(outreach_attempts, leads, now=None):
 
     sent = [item for item in recent if item.get("status") == "SENT" or _is_verified_campaign_bounce(item, now)]
     bounced = sum(1 for item in sent if _is_verified_campaign_bounce(item, now))
-    opted_out = sum(1 for lead in (leads or []) if isinstance(lead, dict)
-                    and lead.get("status") == "OPTED_OUT"
-                    and (_parse_timestamp(lead.get("last_updated")) or cutoff) >= cutoff)
+    complaints = sum(
+        1 for item in recent
+        if str(item.get("status", "")).upper() in SPAM_COMPLAINT_STATUSES
+    )
     sent_count = len(sent)
     bounce_rate = bounced / sent_count if sent_count else 0.0
-    opt_out_rate = opted_out / sent_count if sent_count else 0.0
-
-    cap = BASE_DAILY_CAP
-    stage = "warmup_6"
-    # Any evidence of poor deliverability freezes the sender at the base cap.
-    quality_ok = bounce_rate <= 0.02 and opt_out_rate <= 0.01
-    if quality_ok:
-        for minimum_sent, tier_cap in RAMP_TIERS:
-            if sent_count >= minimum_sent:
-                cap = tier_cap
-                stage = f"ramp_{tier_cap}"
-                break
-
+    complaint_rate = complaints / sent_count if sent_count else 0.0
+    circuit_breaker = (
+        (sent_count > 0 and bounce_rate > MAX_BOUNCE_RATE)
+        or (sent_count > 0 and complaint_rate > MAX_SPAM_COMPLAINT_RATE)
+    )
     return {
-        "daily_cap": min(cap, MAX_AUTOMATIC_DAILY_CAP),
-        "stage": stage,
+        "daily_cap": 0 if circuit_breaker else BASE_DAILY_CAP,
+        "stage": "paused_deliverability" if circuit_breaker else "active_24",
         "sent_30d": sent_count,
         "bounced_30d": bounced,
-        "opted_out_30d": opted_out,
+        "spam_complaints_30d": complaints,
         "bounce_rate": round(bounce_rate, 4),
-        "opt_out_rate": round(opt_out_rate, 4),
-        "quality_ok": quality_ok,
+        "spam_complaint_rate": round(complaint_rate, 4),
+        "quality_ok": not circuit_breaker,
+        "circuit_breaker_active": circuit_breaker,
         "automatic_ceiling": MAX_AUTOMATIC_DAILY_CAP,
-        "note": "24/day is the hard ceiling; staged ramp requires sustained low bounce and opt-out rates. Authenticated complaint telemetry is not integrated, so do not treat this as a deliverability guarantee.",
+        "note": "24/day active cap; pause only on verified campaign bounce rate >2% or recorded spam complaint rate >0.1%. Provider complaint telemetry is not integrated; CRM-recorded complaint events are counted only when present.",
     }
 
 
