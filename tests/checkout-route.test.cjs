@@ -150,7 +150,7 @@ test('checkout succeeds without Turnstile secret using honeypot and IP rate limi
     const rateCall = calls.find(call => call.url.includes('/rpc/consume_checkout_rate_limit'));
     assert.ok(rateCall, 'fallback must consume a durable IP rate-limit slot');
     const rateArgs = JSON.parse(rateCall.options.body);
-    assert.equal(rateArgs.p_limit, 8);
+    assert.equal(rateArgs.p_limit, 20);
     assert.equal(rateArgs.p_window_seconds, 900);
     assert.match(rateArgs.p_ip_hash, /^[0-9a-f]{64}$/);
     assert.ok(!rateArgs.p_ip_hash.includes('203.0.113.25'), 'raw IP must not be sent to Supabase');
