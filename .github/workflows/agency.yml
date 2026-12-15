@@ -259,6 +259,9 @@ jobs:
         run: python -m unittest discover -s tests -p "test_*.py" -v
       - name: Verify no-send hunter prerequisites
         if: github.event_name != 'pull_request'
+        env:
+          CRM_ENCRYPTION_KEY: ${{ secrets.CRM_ENCRYPTION_KEY }}
+          AUDIT_MODE: 'true'
         run: |
           test -n "$CRM_ENCRYPTION_KEY" || { echo "::error::CRM_ENCRYPTION_KEY missing; encrypted CRM cannot be safely loaded."; exit 1; }
           echo "AUDIT_MODE=$AUDIT_MODE; provider rotation may use keyless DDG/Bing; no outbound email dispatch is permitted in this job."
