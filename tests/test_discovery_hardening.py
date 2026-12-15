@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlparse
 from unittest.mock import patch
 
 import scraper
+from ai_os import is_dispatch_ready_us_discovery_candidate, CYCLE_SEND_CAP, MAX_SENDS_PER_CYCLE
 
 
 class Response:
@@ -22,6 +23,23 @@ class Response:
 
 
 class DiscoveryHardeningTests(unittest.TestCase):
+    def test_cycle_send_cap_is_explicitly_two(self):
+        self.assertEqual(CYCLE_SEND_CAP, 2)
+        self.assertEqual(MAX_SENDS_PER_CYCLE, 2)
+
+    @patch("ai_os.check_outreach_compliance", return_value=(True, "eligible"))
+    def test_discovery_readiness_requires_verified_us_and_mx(self, compliance):
+        candidate = {
+            "country_code": "US", "country_verified": True,
+            "email_mx_verified": True, "email": "contact@example.org",
+        }
+        self.assertTrue(is_dispatch_ready_us_discovery_candidate(candidate))
+        candidate["country_code"] = "GB"
+        self.assertFalse(is_dispatch_ready_us_discovery_candidate(candidate))
+        candidate["country_code"] = "US"
+        candidate["email_mx_verified"] = False
+        self.assertFalse(is_dispatch_ready_us_discovery_candidate(candidate))
+
     def test_directory_aggregators_are_permanently_excluded(self):
         for host in ("yelp.com", "www.yelp.com", "clutch.co", "clearlyrated.com",
                      "yellowpages.com", "directory.example"):
