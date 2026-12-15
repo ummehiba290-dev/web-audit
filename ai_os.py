@@ -666,7 +666,7 @@ def run_agency_cycle() -> Dict[str, Any]:
     except ValueError:
         cycle_cap = 0
     # Derive the rolling 24-hour ceiling from 30-day sender outcomes.
-    # Poor bounce/opt-out rates prevent reputation-based ramp-up; the rolling cap remains enforced below.
+    # The active 24/day cap is paused only by attributable bounce/complaint circuit-breakers.
     ghost_bounces_reset = reconcile_ghost_bounces(outreach_attempts, crm_state.get("leads", []))
     if ghost_bounces_reset:
         print(f"[BOUNCE RECONCILIATION] Reset {ghost_bounces_reset} legacy/unverified ghost bounce record(s).")
