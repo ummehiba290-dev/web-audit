@@ -69,7 +69,7 @@ Required Vercel server-side environment variables:
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `CRYPTO_WEBHOOK_URL` (the exact HTTPS API callback URL)
 - `CHECKOUT_ALLOWED_ORIGIN` (the exact GitHub Pages origin)
-- `TURNSTILE_SECRET_KEY`
+- `TURNSTILE_SECRET_KEY` (recommended; if omitted, checkout uses a honeypot plus a durable Supabase IP rate limit of 8 attempts per 15 minutes; apply the checkout rate-limit migration first)
 - `ENABLE_LIVE_CHECKOUT=true` only after production verification
 - `FULFILLMENT_WORKER_READY=true` only after the real worker has passed sandbox payment, queue, delivery and failure-recovery tests
 
