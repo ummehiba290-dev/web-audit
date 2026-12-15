@@ -283,6 +283,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
     queries = [q.strip() for q in (query or "").split("||") if q.strip()] or ["small businesses needing web development"]
     queries = queries[:MAX_SEARCH_QUERIES]
     results, seen_domains, seen_emails = [], set(), set()
+    hold_reason_counts = {"no_official_email": 0, "mx_missing": 0, "country_unverified": 0}
     for search_query in queries:
         if len(results) >= limit or len(seen_domains) >= MAX_DOMAIN_CANDIDATES:
             break
@@ -323,6 +324,8 @@ def discover_verified_leads(query: str = "small businesses needing web developme
             }
             country, subscriber_type = _country_and_subscriber_type_from_site(base_url)
             if not country_evidence.get("country_verified"):
+                hold_reason_counts["country_unverified"] += 1
+            if not country_evidence.get("country_verified"):
                 try:
                     official_page = html.unescape(_fetch_text(base_url, timeout=7))
                     secondary = verify_us_secondary_evidence(
@@ -335,11 +338,22 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                         country_evidence["country_tld_hint_only"] = False
                 except Exception as exc:
                     print(f"[COUNTRY VERIFY] Official-site fallback unavailable ({type(exc).__name__}); country remains unverified.")
-            for email_source in _email_sources_from_site(base_url):
+            email_sources = _email_sources_from_site(base_url)
+            domain_sources = [
+                source for source in email_sources
+                if is_business_email_for_domain(source.get("email", ""), domain)
+            ]
+            if not domain_sources:
+                hold_reason_counts["no_official_email"] += 1
+            mx_sources = [
+                source for source in domain_sources
+                if is_valid_email_and_mx(source.get("email", ""), check_dns=True)
+            ]
+            if domain_sources and not mx_sources:
+                hold_reason_counts["mx_missing"] += 1
+            for email_source in mx_sources:
                 address = email_source["email"]
-                if (address in seen_emails
-                        or not is_business_email_for_domain(address, domain)
-                        or not is_valid_email_and_mx(address, check_dns=True)):
+                if address in seen_emails:
                     continue
                 seen_emails.add(address)
                 results.append({
@@ -376,6 +390,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                     )
                 })
                 break
+    print("[LEAD HOLD REASONS] " + json.dumps(hold_reason_counts, sort_keys=True))
     return results[:limit]
 
 
