@@ -8,7 +8,7 @@ test.before(async () => { handler = (await import('../api/create-order.mjs')).de
 
 function response() {
   return {
-    headers: { origin: 'https://ummehiba290-dev.github.io' }, statusCode: null, payload: null, ended: false,
+    headers: {}, statusCode: null, payload: null, ended: false,
     setHeader(k, v) { this.headers[k] = v; return this; },
     status(code) { this.statusCode = code; return this; },
     json(value) { this.payload = value; return this; },
@@ -159,6 +159,41 @@ test('checkout succeeds without Turnstile secret using honeypot and IP rate limi
     assert.ok(calls.some(call => call.url.includes('/rest/v1/client_orders') && call.options.method === 'POST'));
     assert.ok(calls.some(call => call.url.includes('/v1/invoice')));
     assert.ok(!calls.some(call => call.url.includes('challenges.cloudflare.com')));
+  } finally {
+    global.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
+  }
+});
+
+test('rate-limit RPC outage fails closed and never creates a payment invoice', async () => {
+  const oldEnv = { ...process.env }, oldFetch = global.fetch;
+  Object.assign(process.env, {
+    ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true',
+    TURNSTILE_SECRET_KEY: '', NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn',
+    CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook',
+    SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+  });
+  const calls = [];
+  global.fetch = async (url, options={}) => {
+    calls.push(String(url));
+    if (String(url).includes('/rpc/consume_checkout_rate_limit')) {
+      return { ok: false, status: 503, async text() { return '{"message":"RPC unavailable"}'; } };
+    }
+    throw new Error('unexpected upstream call');
+  };
+  try {
+    const res = response();
+    await handler({ method: 'POST', headers: {
+      origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.25'
+    }, body: {
+      action: 'create', package: 'CORE_AUDIT_FIX', email: 'buyer@example.com',
+      target_url: 'https://buyer.example.com'
+    } }, res);
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.payload.error_code, 'CHECKOUT_RATE_LIMIT_UNAVAILABLE');
+    assert.ok(calls.some(url => url.includes('/rpc/consume_checkout_rate_limit')));
+    assert.ok(!calls.some(url => url.includes('nowpayments')));
   } finally {
     global.fetch = oldFetch;
     for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
@@ -362,7 +397,7 @@ test('safe preflight validates $199/$499 packages and never creates orders or in
   global.fetch = async (url, options={}) => { calls.push({url:String(url),options}); return {ok:true,status:200,async text(){return 'true';}}; };
   try {
     for (const [pkg,amount] of [['CORE_AUDIT_FIX',199],['GROWTH_SUITE',499]]) {
-      const res=response(); await handler({method:'POST',headers:{},body:{action:'preflight',package:pkg}},res);
+      const res=response(); await handler({method:'POST',headers:{origin:'https://ummehiba290-dev.github.io'},body:{action:'preflight',package:pkg}},res);
       assert.equal(res.statusCode,200); assert.equal(res.payload.package.valid,true); assert.equal(res.payload.package.amount_usd,amount);
       assert.equal(res.payload.chargeable,false); assert.equal(res.payload.order_created,false); assert.equal(res.payload.nowpayments_called,false);
       assert.equal(res.payload.supabase.consume_checkout_rate_limit,true);
