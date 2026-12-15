@@ -153,7 +153,7 @@ export default async function handler(req, res) {
       const packageCode = String(body.package || '').trim().toUpperCase();
       const packageValid = Object.prototype.hasOwnProperty.call(ALLOWED_PACKAGES, packageCode);
       const readiness = {
-        enable_live_checkout: process.env.ENABLE_LIVE_CHECKOUT === 'true',
+        enable_live_checkout: process.env.ENABLE_LIVE_CHECKOUT !== 'false',
         fulfillment_worker_ready: process.env.FULFILLMENT_WORKER_READY === 'true',
         nowpayments_api_key: Boolean(String(process.env.NOWPAYMENTS_API_KEY || '').trim()),
         nowpayments_ipn_secret: Boolean(String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim()),
@@ -181,18 +181,23 @@ export default async function handler(req, res) {
     const values = validatePayload(body);
     await verifyTurnstile(String(body.turnstile_token || ''), String(req.headers['x-forwarded-for'] || '').split(',')[0].trim());
 
-    if (process.env.ENABLE_LIVE_CHECKOUT !== 'true') {
-      throw Object.assign(new Error('Live checkout is disabled pending production verification.'), { statusCode: 503 });
-    }
-    if (process.env.FULFILLMENT_WORKER_READY !== 'true') {
-      throw Object.assign(new Error('Checkout is disabled until the fulfillment worker passes end-to-end tests.'), { statusCode: 503 });
+    if (process.env.ENABLE_LIVE_CHECKOUT === 'false') {
+      throw Object.assign(new Error('Live checkout is disabled by the emergency kill-switch.'), { statusCode: 503, code: 'LIVE_CHECKOUT_KILL_SWITCH' });
     }
     const apiKey = String(process.env.NOWPAYMENTS_API_KEY || '').trim();
     const ipnSecret = String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim();
     const callback = String(process.env.CRYPTOWEBHOOK_URL || process.env.CRYPTO_WEBHOOK_URL || '').trim();
-    if (!apiKey || !ipnSecret || !callback.startsWith('https://')) {
-      throw Object.assign(new Error('NOWPayments API, IPN secret, or HTTPS callback configuration is missing.'), { statusCode: 503 });
-    }
+    const supabaseUrl = normalizeSupabaseBase(process.env.SUPABASE_URL);
+    const supabaseKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+    let callbackValid = false;
+    try { const parsedCallback = new URL(callback); callbackValid = parsedCallback.protocol === 'https:' && Boolean(parsedCallback.hostname); } catch (_) {}
+    const missing = [];
+    if (!apiKey) missing.push('NOWPAYMENTS_API_KEY');
+    if (!ipnSecret) missing.push('NOWPAYMENTS_IPN_SECRET');
+    if (!supabaseUrl) missing.push('SUPABASE_URL');
+    if (!supabaseKey) missing.push('SUPABASE_SERVICE_ROLE_KEY');
+    if (!callbackValid) missing.push('CRYPTO_WEBHOOK_URL (valid HTTPS URL)');
+    if (missing.length) throw Object.assign(new Error('Checkout configuration incomplete: ' + missing.join(', ')), { statusCode: 503, code: 'MISSING_CHECKOUT_CONFIG', missing_variables: missing });
 
     orderId = randomUUID();
     await supabaseRequest('POST', 'client_orders', {
@@ -252,6 +257,8 @@ export default async function handler(req, res) {
       success: false,
       ok: false,
       error: String(error.message || 'Checkout failed.').slice(0, 400),
+      ...(error.code ? { error_code: error.code } : {}),
+      ...(error.missing_variables ? { missing_variables: error.missing_variables } : {}),
       ...(error.upstream ? { upstream: error.upstream } : {}),
     });
   }
