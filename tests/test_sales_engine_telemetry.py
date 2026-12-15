@@ -53,6 +53,28 @@ class TestSalesEngineRunTelemetry(unittest.TestCase):
         self.assertEqual(row["discovered_count"], 1)
 
 
+    def test_supabase_order_count_normalizes_repeated_rest_v1_suffix(self):
+        from boardroom import _supabase_count
+
+        class Response:
+            headers = {"Content-Range": "0-0/7"}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+
+        with patch.dict(os.environ, {
+            "SUPABASE_URL": "https://example.supabase.co/rest/v1/rest/v1///",
+            "SUPABASE_SERVICE_ROLE_KEY": "test-service-role-key",
+        }):
+            with patch("urllib.request.urlopen", return_value=Response()) as mocked:
+                self.assertEqual(_supabase_count("client_orders", {}), 7)
+        request = mocked.call_args.args[0]
+        self.assertEqual(
+            request.full_url,
+            "https://example.supabase.co/rest/v1/client_orders?select=order_id",
+        )
+
     def test_supabase_order_count_network_or_permission_error_returns_unknown(self):
         from boardroom import _supabase_count
         from urllib.error import HTTPError
