@@ -404,11 +404,11 @@
       if (document.getElementById('websiteHoneypot').value) return;
       // Missing/pending Turnstile keys are reported clearly. The API remains
       // fail-closed and will reject checkout until its server-side verifier is configured.
-      const turnstileReady = Boolean(window.turnstile && turnstileWidgetId !== null);
+      let turnstileReady = Boolean(window.turnstile && turnstileWidgetId !== null);
       let token = '';
       if (turnstileReady) {
         try { token = window.turnstile.getResponse(turnstileWidgetId) || ''; }
-        catch (_) { status.textContent = 'Security widget failed. Trying the protected fallback; server-side checks still apply.'; }
+        catch (_) { turnstileReady = false; status.textContent = 'Security widget failed. Trying the protected fallback; server-side checks still apply.'; }
       }
       if (turnstileReady && !token) { status.textContent = 'Please complete the security check.'; return; }
       if (!turnstileReady) {
