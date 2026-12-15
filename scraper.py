@@ -196,8 +196,7 @@ def _is_role_relevant_business_mailbox(address: str) -> bool:
     if not isinstance(address, str) or "@" not in address:
         return False
     local = address.rsplit("@", 1)[0].split("+", 1)[0].casefold()
-    local = re.sub(r"[._-]+", "", local)
-    if any(local.startswith(re.sub(r"[._-]+", "", prefix)) for prefix in BLOCKED_ROLE_PREFIXES):
+    if any(local == prefix or (prefix != "pr" and re.match(r"^" + re.escape(prefix) + r"[._-]", local)) or (prefix == "pr" and re.match(r"^pr[._-]", local)) for prefix in BLOCKED_ROLE_PREFIXES):
         return False
     relevant_mailboxes = {
         "it", "technology", "tech", "digital", "web",
