@@ -51,7 +51,9 @@ def notify_boss_payment_intent(client_email: str, amount: str = "Not specified b
 
 def _supabase_count(table: str, filters: Dict[str, str]) -> Optional[int]:
     """Return an exact count from Supabase; None means the source is unavailable."""
-    base = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+    # Normalize both project-root and legacy /rest/v1 URLs before appending
+    # the Data API route. This prevents /rest/v1/rest/v1/... 404s.
+    base = normalize_supabase_base(os.getenv("SUPABASE_URL", ""))
     key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not base or not key:
         return None
