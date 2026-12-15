@@ -73,10 +73,16 @@ async function fetchJson(url, options = {}) {
     const response = await fetch(url, { ...options, signal: controller.signal });
     const raw = await response.text();
     let data = {};
-    try { data = raw ? JSON.parse(raw) : {}; } catch (_) {}
+    try { data = raw ? JSON.parse(raw) : {}; }
+    catch (_) { data = raw ? { raw: raw.slice(0, 2000) } : {}; }
     if (!response.ok) {
-      const message = data.message || data.error || data.errors?.[0]?.message || ('Upstream service returned HTTP ' + response.status);
-      throw new Error(String(message).slice(0, 300));
+      const message = data.message || data.error || data.errors?.[0]?.message ||
+        ('Upstream service returned HTTP ' + response.status);
+      const service = (() => { try { return new URL(url).hostname; } catch (_) { return 'upstream'; } })();
+      throw Object.assign(new Error(String(message).slice(0, 300)), {
+        statusCode: 502,
+        upstream: { service, status: response.status, response: data },
+      });
     }
     return data;
   } finally {
@@ -114,10 +120,17 @@ async function verifyTurnstile(token, remoteIp) {
 }
 
 async function supabaseRequest(method, table, payload, query = '') {
-  const base = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  // Accept either the project root URL or a URL that accidentally already
+  // contains /rest/v1 (including duplicated suffixes and trailing slashes).
+  const base = String(process.env.SUPABASE_URL || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/(?:\/rest\/v1)+$/i, '')
+    .replace(/\/+$/, '');
   const key = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   if (!base || !key) throw new Error('Supabase payment database is not configured.');
-  const url = base + '/rest/v1/' + table + (query ? '?' + query : '');
+  const supabaseUrl = base;
+  const url = `${supabaseUrl}/rest/v1/${table}` + (query ? '?' + query : '');
   return fetchJson(url, {
     method,
     headers: {
@@ -209,6 +222,11 @@ export default async function handler(req, res) {
   } catch (error) {
     const status = Number.isInteger(error.statusCode) ? error.statusCode :
       (/Unknown package|valid client email|valid public website|valid JSON|Request body|Unsupported checkout/i.test(error.message) ? 400 : 500);
-    return reply(res, status, { success: false, ok: false, error: String(error.message || 'Checkout failed.').slice(0, 400) });
+    return reply(res, status, {
+      success: false,
+      ok: false,
+      error: String(error.message || 'Checkout failed.').slice(0, 400),
+      ...(error.upstream ? { upstream: error.upstream } : {}),
+    });
   }
 };
