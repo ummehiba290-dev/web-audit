@@ -129,7 +129,7 @@ def _sales_engine_run_row(metrics: Dict[str, Any], details: Dict[str, Any]) -> d
         item for item in crm_records
         if isinstance(item, dict) and str(item.get("status", "")).upper() in {"HELD", "LEAD_HELD", "HELD_COMPLIANCE"}
     ] if has_crm_snapshot else []
-    held = len(held_records) if has_crm_snapshot else max(0, int(details.get("held_count", 0) or 0))
+    held = len(held_records) if has_crm_snapshot else max(0, int(details.get("held_count", max(0, int(details.get("prospects_reviewed_this_cycle", 0) or 0) - ready)) or 0))
     reason_counts = {}
     for item in held_records:
         reason = str(item.get("eligibility_reason") or item.get("outreach_readiness_reason") or "held_reason_unclassified")
