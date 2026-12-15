@@ -32,7 +32,7 @@ class FrontendContractTests(unittest.TestCase):
         node = shutil.which("node")
         if not node:
             self.skipTest("Node.js is not installed; CI runner normally provides it")
-        scripts = re.findall(r"<script(?![^>]*\\bsrc=)([^>]*)>([\\s\\S]*?)</script>", self.html, re.I)
+        scripts = re.findall(r"<script(?![^>]*\bsrc=)([^>]*)>([\s\S]*?)</script>", self.html, re.I)
         inline = [body for attrs, body in scripts if "application/ld+json" not in attrs.lower() and body.strip()]
         self.assertTrue(inline, "Expected inline JavaScript blocks")
         for index, script in enumerate(inline):
