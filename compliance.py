@@ -16,8 +16,7 @@ def _commercial_smb_contact_allowed(lead: dict) -> tuple[bool, str]:
         return False, "trade association or non-SMB domain is excluded"
     address = str(lead.get("email") or "").strip().lower()
     local = address.split("@", 1)[0].split("+", 1)[0] if "@" in address else ""
-    normalized = re.sub(r"[._-]+", "", local)
-    if normalized and any(normalized.startswith(re.sub(r"[._-]+", "", prefix)) for prefix in BLOCKED_ROLE_PREFIXES):
+    if local and any(local == prefix or re.match(r"^" + re.escape(prefix) + r"[._-]", local) for prefix in BLOCKED_ROLE_PREFIXES):
         return False, "non-buyer or high-bounce mailbox role is excluded"
     return True, "commercial SMB contact policy passed"
 
