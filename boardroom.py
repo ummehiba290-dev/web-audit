@@ -115,7 +115,7 @@ def _hold_reason_counts(value) -> dict:
 
 
 def _sales_engine_run_row(metrics: Dict[str, Any], details: Dict[str, Any]) -> dict:
-    discovered = max(0, int(details.get("hunted_total", metrics.get("total_leads_analyzed", 0)) or 0))
+    discovered = max(0, int(details.get("discovered_this_run", details.get("hunted_total", metrics.get("total_leads_analyzed", 0))) or 0))
     ready = max(0, int(details.get("prospects_ready_for_dispatch", metrics.get("prospects_ready_for_dispatch", 0)) or 0))
     mx_verified = max(0, int(details.get("mx_verified_count", 0) or 0))
     mx_failed = max(0, int(details.get("mx_failed_count", max(0, discovered - mx_verified)) or 0))
