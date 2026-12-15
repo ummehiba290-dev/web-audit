@@ -96,7 +96,7 @@ async function verifyTurnstile(token, remoteIp) {
     const ipHash = createHash('sha256').update(serviceKey).update(':').update(remoteIp).digest('hex');
     const allowed = await supabaseRequest('POST', 'rpc/consume_checkout_rate_limit', {
       p_ip_hash: ipHash,
-      p_limit: 8,
+      p_limit: 20,
       p_window_seconds: 900,
     });
     if (allowed !== true) throw Object.assign(new Error('Too many checkout attempts from this network. Please wait 15 minutes and retry.'), { statusCode: 429 });
