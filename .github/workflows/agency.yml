@@ -1,6 +1,10 @@
 name: B2B Agency Autonomous Sales Engine
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".sales-engine/trigger-once"
   schedule:
     - cron: '17 */2 * * *' # 12 scheduled opportunities per day; GitHub may delay scheduled runs
   workflow_dispatch:
@@ -112,7 +116,7 @@ jobs:
           exit 1
 
       - name: Run Production Safety Preflight Before Any Live Action
-        if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'production' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true') || (github.event_name == 'schedule' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true') }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'production' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true') || (github.event_name == 'schedule' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true') || (github.event_name == 'push' && contains(github.event.head_commit.message, 'one-time sales engine cycle') && env.ENABLE_AUTONOMOUS_OUTREACH == 'true') }}
         env:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
@@ -169,7 +173,7 @@ jobs:
           CRYPTO_ASSET: ${{ vars.CRYPTO_ASSET }}
           MAX_SENDS_PER_CYCLE: '2'
           ENABLE_AUTONOMOUS_OUTREACH: ${{ secrets.ENABLE_AUTONOMOUS_OUTREACH }}
-          AUDIT_MODE: ${{ ((github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'production' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true') || (github.event_name == 'schedule' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true')) && 'false' || 'true' }}
+          AUDIT_MODE: ${{ ((github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'production' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true') || (github.event_name == 'schedule' && env.ENABLE_AUTONOMOUS_OUTREACH == 'true') || (github.event_name == 'push' && contains(github.event.head_commit.message, 'one-time sales engine cycle') && env.ENABLE_AUTONOMOUS_OUTREACH == 'true')) && 'false' || 'true' }}
         run: |
           if [ -z "$CRM_ENCRYPTION_KEY" ]; then
             echo "::error::CRM_ENCRYPTION_KEY is required. Add it in GitHub Actions secrets before running the engine."
