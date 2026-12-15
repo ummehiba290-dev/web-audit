@@ -312,6 +312,20 @@ def main() -> int:
         raise RuntimeError("Database read-back did not confirm DELIVERED and matching Message-ID.")
 
     _ACTIVE_ORDER_ID = None
+    # Delete only the three specifically identified historical sandbox failures,
+    # and only after this fresh synthetic order has been confirmed DELIVERED.
+    stale_path = (
+        "client_orders?order_id=like.SANDBOX-TEST-*"
+        "&delivery_status=eq.FAILED_REVIEW"
+        "&delivery_error_code=eq.sandbox_script_incomplete"
+    )
+    deleted = supabase_request("DELETE", stale_path)
+    deleted_count = len(deleted) if isinstance(deleted, list) else 0
+    log("Historical sandbox cleanup", {
+        "filter": "SANDBOX-TEST-* + FAILED_REVIEW + sandbox_script_incomplete",
+        "deleted_rows": deleted_count,
+        "non_sandbox_rows_touched": 0,
+    })
     log("Final database state", final)
     log("RESULT", "PASS — sandbox fulfillment path verified; no production flags were changed.")
     return 0

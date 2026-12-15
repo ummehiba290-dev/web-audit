@@ -7,7 +7,7 @@ import json
 from typing import List, Dict, Any
 
 from safe_http import safe_urlopen
-from country_verification import country_hint_from_domain, public_postal_address_from_jsonld, verify_business_country
+from country_verification import country_hint_from_domain, public_postal_address_from_jsonld, verify_business_country, verify_us_secondary_evidence
 from discovery_fallback import duckduckgo_search_payload
 
 FREE_EMAIL_DOMAINS = {
@@ -22,6 +22,7 @@ FIREWALLED_DOMAINS = {
 EMAIL_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.I)
 MAX_SEARCH_QUERIES = 3
 MAX_DOMAIN_CANDIDATES = 12
+LAST_DISCOVERY_HOLD_REASONS = {}
 
 # Permanently exclude directory/review aggregators from lead qualification.
 EXCLUDED_DIRECTORY_DOMAINS = {
@@ -81,15 +82,25 @@ def _is_excluded_directory_result(domain: str, title: str = "", snippet: str = "
     return any(term in combined for term in EXCLUDED_RESULT_TERMS)
 
 
+def _registrable_domain(host: str) -> str:
+    host = str(host or "").strip().lower().removeprefix("www.").rstrip(".")
+    parts = host.split(".")
+    if len(parts) < 2:
+        return host
+    multi_part_suffixes = {"co.uk", "org.uk", "ac.uk", "com.au", "net.au", "org.au", "co.nz", "com.br", "co.jp"}
+    suffix = ".".join(parts[-2:])
+    return ".".join(parts[-3:]) if suffix in multi_part_suffixes and len(parts) >= 3 else suffix
+
+
 def is_business_email_for_domain(email: str, website_domain: str) -> bool:
-    """Accept company-domain mailboxes; reject free webmail and unrelated domains."""
+    """Accept same-registrable-domain business mailboxes; reject free webmail."""
     if not email or "@" not in email or not website_domain:
         return False
     mailbox_domain = email.rsplit("@", 1)[1].strip().lower().rstrip(".")
     website_domain = website_domain.strip().lower().removeprefix("www.").rstrip(".")
     if mailbox_domain in FREE_EMAIL_DOMAINS:
         return False
-    return mailbox_domain == website_domain or mailbox_domain.endswith("." + website_domain)
+    return _registrable_domain(mailbox_domain) == _registrable_domain(website_domain)
 
 
 SEARCH_ENDPOINT = "https://serpapi.com/search.json"
@@ -283,6 +294,8 @@ def discover_verified_leads(query: str = "small businesses needing web developme
     queries = [q.strip() for q in (query or "").split("||") if q.strip()] or ["small businesses needing web development"]
     queries = queries[:MAX_SEARCH_QUERIES]
     results, seen_domains, seen_emails = [], set(), set()
+    hold_reason_counts = {"no_official_email": 0, "mx_missing": 0, "country_unverified": 0}
+    LAST_DISCOVERY_HOLD_REASONS.clear()
     for search_query in queries:
         if len(results) >= limit or len(seen_domains) >= MAX_DOMAIN_CANDIDATES:
             break
@@ -322,11 +335,37 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                 "country_tld_hint_only": bool(country_hint_from_domain(domain)),
             }
             country, subscriber_type = _country_and_subscriber_type_from_site(base_url)
-            for email_source in _email_sources_from_site(base_url):
+            if not country_evidence.get("country_verified"):
+                try:
+                    official_page = html.unescape(_fetch_text(base_url, timeout=7))
+                    secondary = verify_us_secondary_evidence(
+                        domain, official_page, public_address,
+                        " ".join((search_query, title, snippet)),
+                    )
+                    if secondary.get("country_verified"):
+                        country_evidence.update(secondary)
+                        country_evidence["country_code"] = "US"
+                        country_evidence["country_tld_hint_only"] = False
+                except Exception as exc:
+                    print(f"[COUNTRY VERIFY] Official-site fallback unavailable ({type(exc).__name__}); country remains unverified.")
+            if not country_evidence.get("country_verified"):
+                hold_reason_counts["country_unverified"] += 1
+            email_sources = _email_sources_from_site(base_url)
+            domain_sources = [
+                source for source in email_sources
+                if is_business_email_for_domain(source.get("email", ""), domain)
+            ]
+            if not domain_sources:
+                hold_reason_counts["no_official_email"] += 1
+            mx_sources = [
+                source for source in domain_sources
+                if is_valid_email_and_mx(source.get("email", ""), check_dns=True)
+            ]
+            if domain_sources and not mx_sources:
+                hold_reason_counts["mx_missing"] += 1
+            for email_source in mx_sources:
                 address = email_source["email"]
-                if (address in seen_emails
-                        or not is_business_email_for_domain(address, domain)
-                        or not is_valid_email_and_mx(address, check_dns=True)):
+                if address in seen_emails:
                     continue
                 seen_emails.add(address)
                 results.append({
@@ -350,6 +389,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                     "country_source": country_evidence["country_source"],
                     "country_tld_hint": country_evidence["country_tld_hint"],
                     "country_tld_hint_only": country_evidence["country_tld_hint_only"],
+                    "mx_verified": True,
                     "public_business_address": public_address,
                     "subscriber_type": subscriber_type,
                     "legitimate_interest_assessed": False,
@@ -362,6 +402,8 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                     )
                 })
                 break
+    LAST_DISCOVERY_HOLD_REASONS.update(hold_reason_counts)
+    print("[LEAD HOLD REASONS] " + json.dumps(hold_reason_counts, sort_keys=True))
     return results[:limit]
 
 

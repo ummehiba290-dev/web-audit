@@ -1,9 +1,13 @@
 import os
 import json
+import re
+import uuid
+import urllib.parse
 import urllib.request
 import urllib.error
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+from supabase_url import normalize_supabase_base
 from typing import Optional, Dict, Any
 
 AUDITOS_URL = "https://ummehiba290-dev.github.io/web-audit/"
@@ -96,6 +100,95 @@ def _audit_os_supabase_metrics() -> Dict[str, Any]:
     }
 
 
+def _hold_reason_counts(value) -> dict:
+    result = {}
+    if isinstance(value, dict):
+        for key, count in value.items():
+            label = re.sub(r"[^a-z0-9_]+", "_", str(key).casefold()).strip("_")[:64]
+            try:
+                number = max(0, int(count))
+            except (TypeError, ValueError):
+                continue
+            if label and number:
+                result[label] = result.get(label, 0) + number
+    return result
+
+
+def _sales_engine_run_row(metrics: Dict[str, Any], details: Dict[str, Any]) -> dict:
+    discovered = max(0, int(details.get("discovered_this_run", details.get("hunted_total", metrics.get("total_leads_analyzed", 0))) or 0))
+    ready = max(0, int(details.get("prospects_ready_for_dispatch", metrics.get("prospects_ready_for_dispatch", 0)) or 0))
+    mx_verified = max(0, int(details.get("mx_verified_count", 0) or 0))
+    mx_failed = max(0, int(details.get("mx_failed_count", max(0, discovered - mx_verified)) or 0))
+    held = max(0, int(details.get("held_count", max(0, int(details.get("prospects_reviewed_this_cycle", 0) or 0) - ready)) or 0))
+    run_id = str(os.getenv("GITHUB_RUN_ID") or ("manual-" + uuid.uuid4().hex))
+    attempt = str(os.getenv("GITHUB_RUN_ATTEMPT", "1"))
+    return {
+        "run_id": (run_id + "-" + attempt)[:128],
+        "discovered_count": discovered,
+        "verified_ready_count": ready,
+        "held_count": held,
+        "mx_verified_count": mx_verified,
+        "mx_failed_count": mx_failed,
+        "emails_sent_count": max(0, int(details.get("emails_sent_count", details.get("audit_os_pitches_dispatched", 0)) or 0)),
+        "bounces_count": max(0, int(details.get("bounces_count", 0) or 0)),
+        "hold_reason_counts": _hold_reason_counts(details.get("hold_reason_counts", details.get("compliance_skip_reasons", {}))),
+    }
+
+
+def write_sales_engine_run(metrics: Dict[str, Any], details: Optional[Dict[str, Any]] = None) -> bool:
+    base = normalize_supabase_base(os.getenv("SUPABASE_URL", ""))
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not base or not key:
+        print("[SALES TELEMETRY] Supabase credentials unavailable; aggregate run not persisted.")
+        return False
+    row = _sales_engine_run_row(metrics or {}, details or {})
+    url = base + "/rest/v1/sales_engine_runs?on_conflict=run_id"
+    request = urllib.request.Request(url, data=json.dumps(row).encode("utf-8"), headers={
+        "apikey": key, "Authorization": "Bearer " + key,
+        "Content-Type": "application/json", "Accept": "application/json",
+        "Prefer": "resolution=merge-duplicates,return=minimal",
+    }, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            if response.status not in (200, 201, 204):
+                raise RuntimeError("unexpected telemetry insert status")
+        print("[SALES TELEMETRY] Aggregate-only run persisted to sales_engine_runs.")
+        return True
+    except Exception as exc:
+        print(f"[SALES TELEMETRY] Persist failed ({type(exc).__name__}); metrics remain unverified.")
+        return False
+
+
+def read_sales_engine_runs_7d() -> dict:
+    base = normalize_supabase_base(os.getenv("SUPABASE_URL", ""))
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not base or not key:
+        return {"connected": False}
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    query = urllib.parse.urlencode({
+        "select": "run_id,created_at,discovered_count,verified_ready_count,held_count,mx_verified_count,mx_failed_count,emails_sent_count,bounces_count,hold_reason_counts",
+        "created_at": "gte." + cutoff, "order": "created_at.desc", "limit": "200",
+    })
+    request = urllib.request.Request(base + "/rest/v1/sales_engine_runs?" + query, headers={
+        "apikey": key, "Authorization": "Bearer " + key, "Accept": "application/json",
+    }, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            rows = json.loads(response.read(500000).decode("utf-8"))
+        totals = {key: 0 for key in ("discovered_count", "verified_ready_count", "held_count", "mx_verified_count", "mx_failed_count", "emails_sent_count", "bounces_count")}
+        reasons = {}
+        for row in rows if isinstance(rows, list) else []:
+            for key in totals:
+                totals[key] += max(0, int(row.get(key, 0) or 0))
+            for reason, count in _hold_reason_counts(row.get("hold_reason_counts", {})).items():
+                reasons[reason] = reasons.get(reason, 0) + count
+        return {"connected": True, "runs": len(rows), "totals": totals, "hold_reason_counts": reasons}
+    except Exception as exc:
+        print(f"[SALES TELEMETRY] Seven-day read failed ({type(exc).__name__}).")
+        return {"connected": False}
+
+
+
 def send_cycle_telemetry(metrics: Dict[str, Any], cycle_details: Optional[Dict[str, Any]] = None,
                          webhook_url: Optional[str] = None) -> bool:
     """Send the AuditOS SaaS report using verified CRM and canonical Supabase records."""
@@ -117,6 +210,8 @@ def send_cycle_telemetry(metrics: Dict[str, Any], cycle_details: Optional[Dict[s
         return str(max(0, int(value or 0))) if isinstance(value, (int, float)) else "0"
 
     supabase = _audit_os_supabase_metrics()
+    telemetry_saved = write_sales_engine_run(metrics, details)
+    sales_runs_7d = read_sales_engine_runs_7d()
     connected = supabase.get("connected") is True
     paid_199 = str(supabase.get("paid_199", 0)) if connected else "Not connected"
     paid_499 = str(supabase.get("paid_499", 0)) if connected else "Not connected"
@@ -160,6 +255,7 @@ def send_cycle_telemetry(metrics: Dict[str, Any], cycle_details: Optional[Dict[s
             "US-target readiness is counted only from CRM records marked READY_FOR_DISPATCH with all Guardian gates passed. "
             "Cold pitches count only after a successful SMTP send is recorded. Payment and delivery counts require canonical Supabase records."
         ), "inline": False},
+        {"name": "📈 Seven-day Sales Engine Telemetry", "value": ("Runs: **" + str(sales_runs_7d.get("runs", 0)) + "** • Emails sent: **" + str(sales_runs_7d.get("totals", {}).get("emails_sent_count", 0)) + "** • Discovered: **" + str(sales_runs_7d.get("totals", {}).get("discovered_count", 0)) + "**" if sales_runs_7d.get("connected") else "Not connected; seven-day metrics unavailable.") + (" • current run persisted" if telemetry_saved else " • current run not persisted"), "inline": False},
         {"name": "🌐 AuditOS", "value": "https://ummehiba290-dev.github.io/web-audit/", "inline": False},
     ]
     payload = {"embeds": [{

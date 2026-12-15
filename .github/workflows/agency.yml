@@ -227,12 +227,14 @@ jobs:
 
     
   hunter-smoke:
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'hunter-test'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'hunter-test')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       AUDIT_MODE: 'true'
       CRM_ENCRYPTION_KEY: ${{ secrets.CRM_ENCRYPTION_KEY }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
       SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
       SERPAPI_MONTHLY_SEARCH_CAP: ${{ vars.SERPAPI_MONTHLY_SEARCH_CAP }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY }}
@@ -266,8 +268,7 @@ jobs:
       - name: Verify no-send hunter prerequisites
         run: |
           test -n "$CRM_ENCRYPTION_KEY" || { echo "::error::CRM_ENCRYPTION_KEY missing; encrypted CRM cannot be safely loaded."; exit 1; }
-          test -n "$SERPAPI_API_KEY" || { echo "::error::SERPAPI_API_KEY missing; live lead discovery cannot run."; exit 1; }
-          echo "AUDIT_MODE=$AUDIT_MODE; no outbound email dispatch is permitted in this job."
+          echo "AUDIT_MODE=$AUDIT_MODE; provider rotation may use keyless DDG/Bing; no outbound email dispatch is permitted in this job."
       - name: Execute hunter cycle in audit-only mode
         run: python ai_os.py
 

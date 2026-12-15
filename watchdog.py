@@ -124,6 +124,29 @@ def _check_supabase():
     return "read-only client_orders query passed"
 
 
+def _check_sales_engine_runs_7d():
+    """Verify the aggregate-only telemetry feed without reading prospect data."""
+    base = normalize_supabase_base(os.getenv("SUPABASE_URL", ""))
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not base or not key:
+        raise RuntimeError("Supabase telemetry credentials unavailable")
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+    query = urllib.parse.urlencode({
+        "select": "run_id,created_at,emails_sent_count,discovered_count,held_count",
+        "created_at": "gte." + cutoff, "order": "created_at.desc", "limit": "200",
+    })
+    url = base + "/rest/v1/sales_engine_runs?" + query
+    with _get(url, {"apikey": key, "Authorization": "Bearer " + key, "Accept": "application/json"}) as response:
+        rows = json.loads(response.read(500000).decode("utf-8"))
+    if not isinstance(rows, list):
+        raise RuntimeError("sales_engine_runs returned an invalid payload")
+    sent = sum(max(0, int(row.get("emails_sent_count", 0) or 0)) for row in rows)
+    discovered = sum(max(0, int(row.get("discovered_count", 0) or 0)) for row in rows)
+    held = sum(max(0, int(row.get("held_count", 0) or 0)) for row in rows)
+    return f"7d_runs={len(rows)}; discovered={discovered}; held={held}; SMTP-confirmed sends={sent}"
+
+
+
 def _notify(component, error):
     hooks = [os.getenv(name, "").strip() for name in (
         "DISCORD_BOSS_WEBHOOK", "DEAL_LOCK_WEBHOOK", "BOSS_DISCORD", "BOSS_DISCORD_WEBHOOK"
@@ -152,6 +175,7 @@ def run():
         ("checkout_api_cors", _check_checkout),
         ("gmail_smtp_imap", _check_gmail),
         ("supabase", _check_supabase),
+        ("sales_engine_telemetry_7d", _check_sales_engine_runs_7d),
     ]
     failures = []
     for name, check in checks:
