@@ -53,7 +53,7 @@ test('network/configuration failure returns JSON and CORS rather than throwing',
     SUPABASE_URL: 'https://project.supabase.co/rest/v1/rest/v1///', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
   });
   try {
-    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.26' }, body: {
       action: 'create', package: 'CORE_AUDIT_FIX', email: 'a@example.com',
       target_url: 'https://example.com', turnstile_token: 'test-token'
     } }, res);
