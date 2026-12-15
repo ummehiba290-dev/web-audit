@@ -17,13 +17,13 @@ class TestScraperPublicEvidence(unittest.TestCase):
         self.assertFalse(scraper.is_local_smb_result("clutch.co", "Clutch", "Agency directory"))
 
     def test_role_relevance_only_for_functional_business_mailboxes(self):
-        for address in ("it@example.co.uk", "webmaster@example.co.uk",
-                        "security@example.co.uk", "digital-team@example.co.uk",
+        for address in ("it@example.co.uk", "security@example.co.uk",
+                        "digital-team@example.co.uk",
                         "ecommerce@example.co.uk"):
             with self.subTest(address=address):
                 self.assertTrue(scraper._is_role_relevant_business_mailbox(address))
         for address in ("info@example.co.uk", "hello@example.co.uk",
-                        "jane.doe@example.co.uk", "owner@example.co.uk"):
+                        "jane.doe@example.co.uk", "owner@example.co.uk", "webmaster@example.co.uk"):
             with self.subTest(address=address):
                 self.assertFalse(scraper._is_role_relevant_business_mailbox(address))
 
