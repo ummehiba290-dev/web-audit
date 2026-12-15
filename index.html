@@ -416,7 +416,7 @@
       actions.appendChild(note);
       const typedEmail = document.getElementById('auditEmail')?.value.trim() || '';
       const queryEmail = new URLSearchParams(window.location.search).get('email') || '';
-      const validEmail = value => /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(value);
+      const validEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
       const safeEmail = validEmail(typedEmail) ? typedEmail : (validEmail(queryEmail) ? queryEmail : '');
       const addButton = (label, pkg, style) => {
         const button = document.createElement('button');
@@ -445,7 +445,7 @@
       const params = new URLSearchParams(window.location.search);
       const siteParam = params.get('url') || params.get('site') || params.get('domain');
       const emailParam = params.get('email') || '';
-      if (/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(emailParam)) {
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailParam)) {
         document.getElementById('auditEmail').value = emailParam;
         document.getElementById('modalEmail').value = emailParam;
       }
