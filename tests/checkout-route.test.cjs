@@ -48,7 +48,7 @@ test('network/configuration failure returns JSON and CORS rather than throwing',
   const oldEnv = { ...process.env };
   Object.assign(process.env, {
     ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true',
-    TURNSTILE_SECRET_KEY: 'test-secret', NOWPAYMENTS_API_KEY: 'test-key',
+    TURNSTILE_SECRET_KEY: 'test-secret', TURNSTILE_SITE_KEY: 'test-site-key', NOWPAYMENTS_API_KEY: 'test-key',
     NOWPAYMENTS_IPN_SECRET: 'test-ipn', CRYPTO_WEBHOOK_URL: 'https://example.com/ipn',
     SUPABASE_URL: 'https://project.supabase.co/rest/v1/rest/v1///', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
   });
@@ -73,7 +73,7 @@ test('synthetic $499 checkout creates pending Supabase order and returns hosted 
   const oldEnv = { ...process.env };
   Object.assign(process.env, {
     ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true',
-    TURNSTILE_SECRET_KEY: 'test-secret', NOWPAYMENTS_API_KEY: 'test-key',
+    TURNSTILE_SECRET_KEY: 'test-secret', TURNSTILE_SITE_KEY: 'test-site-key', NOWPAYMENTS_API_KEY: 'test-key',
     NOWPAYMENTS_IPN_SECRET: 'test-ipn', CRYPTO_WEBHOOK_URL: 'https://example.com/api/payment-webhook',
     SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
   });
@@ -191,7 +191,7 @@ test('synthetic $199 checkout creates pending Supabase order and returns hosted 
   const oldEnv = { ...process.env };
   Object.assign(process.env, {
     ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true',
-    TURNSTILE_SECRET_KEY: 'test-secret', NOWPAYMENTS_API_KEY: 'test-key',
+    TURNSTILE_SECRET_KEY: 'test-secret', TURNSTILE_SITE_KEY: 'test-site-key', NOWPAYMENTS_API_KEY: 'test-key',
     NOWPAYMENTS_IPN_SECRET: 'test-ipn', CRYPTO_WEBHOOK_URL: 'https://example.com/api/payment-webhook',
     SUPABASE_URL: 'https://project.supabase.co/rest/v1/', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
   });
@@ -231,7 +231,7 @@ test('upstream Supabase error is returned as structured JSON instead of an unhan
   const oldEnv = { ...process.env };
   Object.assign(process.env, {
     ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true',
-    TURNSTILE_SECRET_KEY: 'test-secret', NOWPAYMENTS_API_KEY: 'test-key',
+    TURNSTILE_SECRET_KEY: 'test-secret', TURNSTILE_SITE_KEY: 'test-site-key', NOWPAYMENTS_API_KEY: 'test-key',
     NOWPAYMENTS_IPN_SECRET: 'test-ipn', CRYPTO_WEBHOOK_URL: 'https://example.com/api/payment-webhook',
     SUPABASE_URL: 'https://project.supabase.co/rest/v1/rest/v1', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
   });
@@ -264,7 +264,7 @@ test('NOWPayments upstream failure is returned with provider status and response
   const oldEnv = { ...process.env };
   Object.assign(process.env, {
     ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true',
-    TURNSTILE_SECRET_KEY: 'test-secret', NOWPAYMENTS_API_KEY: 'test-key',
+    TURNSTILE_SECRET_KEY: 'test-secret', TURNSTILE_SITE_KEY: 'test-site-key', NOWPAYMENTS_API_KEY: 'test-key',
     NOWPAYMENTS_IPN_SECRET: 'test-ipn', CRYPTO_WEBHOOK_URL: 'https://example.com/api/payment-webhook',
     SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
   });
