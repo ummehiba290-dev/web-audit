@@ -174,14 +174,16 @@ def smtp_send_with_250(zip_path: Path, report: dict) -> tuple[str, int, str]:
     return message_id, data_code, data_reply.decode("utf-8", "replace")
 
 
-def _release_unfinished_order() -> None:
+def _release_unfinished_order(error_code: str = "sandbox_script_incomplete") -> None:
+    global _ACTIVE_ORDER_ID
     if _ACTIVE_ORDER_ID:
         try:
             rpc("release_client_order_for_retry", {
                 "p_id": _ACTIVE_ORDER_ID,
-                "p_error_code": "sandbox_script_incomplete",
+                "p_error_code": error_code,
             })
-            log("Cleanup", "Unfinished sandbox lease returned to RETRY.")
+            log("Cleanup", f"Unfinished sandbox lease returned to RETRY ({error_code}).")
+            _ACTIVE_ORDER_ID = None
         except Exception:
             log("Cleanup", "Could not release sandbox lease; database lease expiry will permit recovery.")
 
@@ -320,4 +322,5 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except Exception as exc:
         log("RESULT", "FAIL — " + type(exc).__name__ + ": " + str(exc))
+        _release_unfinished_order("sandbox_" + type(exc).__name__.lower())
         raise SystemExit(1)
