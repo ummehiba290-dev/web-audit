@@ -147,6 +147,17 @@ def _is_country_verification_failure(reason: str) -> bool:
     return "country lacks verified" in text or "country could not be verified" in text
 
 
+def is_dispatch_ready_us_discovery_candidate(candidate: dict) -> bool:
+    """Accept only MX-verified, country-verified US candidates passing outreach compliance."""
+    return (
+        isinstance(candidate, dict)
+        and str(candidate.get("country_code", candidate.get("country", ""))).upper() == "US"
+        and candidate.get("country_verified") is True
+        and candidate.get("email_mx_verified", candidate.get("mx_verified", False)) is True
+        and check_outreach_compliance(candidate)[0]
+    )
+
+
 def queue_has_eligible_compliant_candidate(
     prospect_pool: list,
     existing_emails: Optional[set] = None,
@@ -686,13 +697,7 @@ def run_agency_cycle() -> Dict[str, Any]:
             # If the first market query yields too few compliance-eligible candidates,
             # rotate through a bounded global niche set using keyless search only.
             def _passes_discovery_compliance(candidate):
-                return (
-                    isinstance(candidate, dict)
-                    and str(candidate.get("country_code", candidate.get("country", ""))).upper() == "US"
-                    and candidate.get("country_verified") is True
-                    and candidate.get("email_mx_verified", candidate.get("mx_verified", False)) is True
-                    and check_outreach_compliance(candidate)[0]
-                )
+                return is_dispatch_ready_us_discovery_candidate(candidate)
             if sum(1 for item in leads_discovered if _passes_discovery_compliance(item)) < 2:
                 recovery_queries = [
                     "US independent dentists medical clinics official business website contact",
