@@ -404,8 +404,12 @@
       if (document.getElementById('websiteHoneypot').value) return;
       // Missing/pending Turnstile keys are reported clearly. The API remains
       // fail-closed and will reject checkout until its server-side verifier is configured.
-      const turnstileReady = Boolean(window.turnstile && turnstileWidgetId !== null);
-      const token = turnstileReady ? window.turnstile.getResponse(turnstileWidgetId) : '';
+      let turnstileReady = Boolean(window.turnstile && turnstileWidgetId !== null);
+      let token = '';
+      if (turnstileReady) {
+        try { token = window.turnstile.getResponse(turnstileWidgetId) || ''; }
+        catch (_) { turnstileReady = false; status.textContent = 'Security widget failed. Trying the protected fallback; server-side checks still apply.'; }
+      }
       if (turnstileReady && !token) { status.textContent = 'Please complete the security check.'; return; }
       if (!turnstileReady) {
         status.textContent = 'Security verification is still being configured. Checkout will continue only if the secure payment server permits its approved fallback.';
@@ -423,7 +427,8 @@
         const response = await fetch(window.UMMEHIBA_CHECKOUT_API, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'create', package: packageCode, custom_amount_usd: customAmount, email, target_url: targetUrl, turnstile_token: token })
+          body: JSON.stringify({ action: 'create', package: packageCode, custom_amount_usd: customAmount, email, target_url: targetUrl, turnstile_token: token }),
+          signal: AbortSignal.timeout(20000)
         });
         const responseText = await response.text();
         let result;
@@ -448,5 +453,6 @@
     });
 
   </script>
+  <script src="./app.js" defer></script>
 </body>
 </html>
