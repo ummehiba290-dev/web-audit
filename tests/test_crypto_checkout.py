@@ -26,7 +26,7 @@ class TestCryptoCheckout(unittest.TestCase):
             payload = _build_invoice_payload(
                 amount, "order-123", "https://merchant.example/ipn", "Test order"
             )
-            self.assertEqual(payload["price_amount"], amount)
+            self.assertEqual(payload["price_amount"], int(amount))
             self.assertEqual(payload["price_currency"], "usd")
             self.assertEqual(payload["pay_currency"], "usdtbsc")
             self.assertIs(payload["is_fee_paid_by_user"], True)
