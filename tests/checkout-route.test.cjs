@@ -396,7 +396,7 @@ test('safe preflight validates $199/$499 packages and never creates orders or in
   Object.assign(process.env, { SUPABASE_URL: 'https://project.supabase.co/rest/v1/', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role', NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn', CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook', ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true' });
   global.fetch = async (url, options={}) => { calls.push({url:String(url),options}); return {ok:true,status:200,async text(){return 'true';}}; };
   try {
-    for (const [pkg,amount] of [['CORE_AUDIT_FIX',199],['GROWTH_SUITE',499]]) {
+    for (const [pkg,amount] of [['199',199],['499',499]]) {
       const res=response(); await handler({method:'POST',headers:{origin:'https://ummehiba290-dev.github.io'},body:{action:'preflight',package:pkg}},res);
       assert.equal(res.statusCode,200); assert.equal(res.payload.package.valid,true); assert.equal(res.payload.package.amount_usd,amount);
       assert.equal(res.payload.chargeable,false); assert.equal(res.payload.order_created,false); assert.equal(res.payload.nowpayments_called,false);
@@ -407,4 +407,68 @@ test('safe preflight validates $199/$499 packages and never creates orders or in
     assert.equal(calls.every(x=>x.options.method==='POST'), true);
     assert.ok(!calls.some(x=>x.url.includes('client_orders') || x.url.includes('nowpayments')));
   } finally { global.fetch=oldFetch; for(const k of Object.keys(process.env)) if(!(k in oldEnv)) delete process.env[k]; Object.assign(process.env,oldEnv); }
+});
+
+test('unset checkout kill-switches default enabled when core credentials are present', async () => {
+  const oldEnv = { ...process.env }, oldFetch = global.fetch;
+  for (const key of ['ENABLE_LIVE_CHECKOUT', 'FULFILLMENT_WORKER_READY']) delete process.env[key];
+  Object.assign(process.env, {
+    SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+    NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn',
+    CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook',
+  });
+  global.fetch = async () => ({ ok: true, status: 200, async text() { return 'true'; } });
+  try {
+    for (const pkg of ['199', '499']) {
+      const res = response();
+      await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' },
+        body: { action: 'preflight', package: pkg } }, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(res.payload.success, true);
+      assert.equal(res.payload.package.valid, true);
+      assert.equal(res.payload.readiness.live_checkout_enabled, true);
+      assert.equal(res.payload.readiness.fulfillment_worker_ready, true);
+      assert.equal(res.payload.chargeable, false);
+      assert.equal(res.payload.order_created, false);
+      assert.equal(res.payload.nowpayments_called, false);
+    }
+  } finally {
+    global.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
+  }
+});
+
+test('explicit false-like values remain emergency checkout kill-switches', async () => {
+  const oldEnv = { ...process.env }, oldFetch = global.fetch;
+  Object.assign(process.env, {
+    SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+    NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn',
+    CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook',
+  });
+  global.fetch = async () => ({ ok: true, status: 200, async text() { return 'true'; } });
+  try {
+    for (const [flag, value, expected] of [
+      ['ENABLE_LIVE_CHECKOUT', 'false', 'LIVE_CHECKOUT_DISABLED'],
+      ['ENABLE_LIVE_CHECKOUT', '0', 'LIVE_CHECKOUT_DISABLED'],
+      ['ENABLE_LIVE_CHECKOUT', 'no', 'LIVE_CHECKOUT_DISABLED'],
+      ['FULFILLMENT_WORKER_READY', 'false', 'FULFILLMENT_NOT_READY'],
+      ['FULFILLMENT_WORKER_READY', '0', 'FULFILLMENT_NOT_READY'],
+      ['FULFILLMENT_WORKER_READY', 'no', 'FULFILLMENT_NOT_READY'],
+    ]) {
+      delete process.env.ENABLE_LIVE_CHECKOUT;
+      delete process.env.FULFILLMENT_WORKER_READY;
+      process.env[flag] = value;
+      const res = response();
+      await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' },
+        body: { action: 'create', package: 'CORE_AUDIT_FIX', email: 'buyer@example.com',
+          target_url: 'https://buyer.example.com' } }, res);
+      assert.equal(res.statusCode, 503);
+      assert.equal(res.payload.error_code, expected);
+    }
+  } finally {
+    global.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
+  }
 });
