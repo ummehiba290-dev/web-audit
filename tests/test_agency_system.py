@@ -451,10 +451,10 @@ class TestUmmehibaEnterpriseEngine(unittest.TestCase):
         self.assertIn("has_hsts", res)
         self.assertIn("performance_score", res)
 
-    @patch.dict(os.environ, {"DEAL_LOCK_WEBHOOK": "https://discord.example/fallback"}, clear=False)
+    @patch.dict(os.environ, {"DEAL_LOCK_WEBHOOK": "https://discord.com/api/webhooks/2/fallbacktoken"}, clear=False)
     @patch("boardroom.urllib.request.urlopen")
     def test_discord_webhook_falls_back_after_forbidden_primary(self, mocked_urlopen):
-        forbidden = urllib.error.HTTPError("https://discord.example/primary", 403, "forbidden", {}, io.BytesIO(b""))
+        forbidden = urllib.error.HTTPError("https://discord.com/api/webhooks/1/primarytoken", 403, "forbidden", {}, io.BytesIO(b""))
         class FakeResponse:
             status = 204
             def __enter__(self):
@@ -463,7 +463,7 @@ class TestUmmehibaEnterpriseEngine(unittest.TestCase):
                 return False
         mocked_urlopen.side_effect = [forbidden, FakeResponse()]
         from boardroom import send_cycle_telemetry
-        self.assertTrue(send_cycle_telemetry({"agency_status": "AUDIT_ONLY"}, webhook_url="https://discord.example/primary"))
+        self.assertTrue(send_cycle_telemetry({"agency_status": "AUDIT_ONLY"}, webhook_url="https://discord.com/api/webhooks/1/primarytoken"))
         self.assertEqual(mocked_urlopen.call_count, 2)
 
     @patch("boardroom._post_discord", return_value=True)
