@@ -8,6 +8,7 @@ from email.message import EmailMessage
 from email.utils import make_msgid
 from html.parser import HTMLParser
 from safe_http import safe_urlopen, validate_public_http_url
+from supabase_url import normalize_supabase_base
 
 PSI="https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
 def read_public(url, limit=2_000_000, timeout=25):
@@ -209,13 +210,7 @@ def deliver_order(order, output_dir):
     return {"report":report,"bundle":bundle,"message_id":mid}
 
 def _normalise_supabase_base(value):
-    """Accept either a project URL or a project URL ending in /rest/v1."""
-    base = str(value or "").strip().rstrip("/")
-    suffix = "/rest/v1"
-    while base.lower().endswith(suffix):
-        base = base[:-len(suffix)].rstrip("/")
-    return base
-
+    return normalize_supabase_base(value)
 
 def _supabase_rpc(base, key, name, payload=None):
     """Call a public-schema RPC and preserve actionable PostgREST diagnostics."""
