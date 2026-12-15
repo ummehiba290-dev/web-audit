@@ -18,6 +18,9 @@ from pipeline_watchdog import discover_with_fallback, recover_until_compliant, s
 from guardian import notify_red_alert, ensure_compliant_pitch
 from followup_manager import cancel_pending_followups, schedule_followups, due_followups
 
+CYCLE_SEND_CAP = 2
+MAX_SENDS_PER_CYCLE = 2
+
 
 class IntentResult(str):
     """String intent result with legacy comparison aliases for existing integrations."""
@@ -644,9 +647,9 @@ def run_agency_cycle() -> Dict[str, Any]:
             crm_state["lead_search_cursor"] = (search_cursor + 1) % len(query_catalog)
     try:
         # Permit at most two first-contact attempts per cycle; the rolling reputation cap remains the global 24-hour ceiling.
-        cycle_cap = max(1, min(int(os.getenv("MAX_SENDS_PER_CYCLE", "2")), 2))
+        cycle_cap = max(0, min(int(os.getenv("MAX_SENDS_PER_CYCLE", str(MAX_SENDS_PER_CYCLE))), CYCLE_SEND_CAP))
     except ValueError:
-        cycle_cap = 1
+        cycle_cap = 0
     # Derive the rolling 24-hour ceiling from 30-day sender outcomes.
     # Poor bounce/opt-out rates prevent reputation-based ramp-up; the rolling cap remains enforced below.
     ghost_bounces_reset = reconcile_ghost_bounces(outreach_attempts, crm_state.get("leads", []))
@@ -685,7 +688,9 @@ def run_agency_cycle() -> Dict[str, Any]:
             def _passes_discovery_compliance(candidate):
                 return (
                     isinstance(candidate, dict)
+                    and str(candidate.get("country_code", candidate.get("country", ""))).upper() == "US"
                     and candidate.get("country_verified") is True
+                    and candidate.get("email_mx_verified", candidate.get("mx_verified", False)) is True
                     and check_outreach_compliance(candidate)[0]
                 )
             if sum(1 for item in leads_discovered if _passes_discovery_compliance(item)) < 2:
@@ -694,13 +699,17 @@ def run_agency_cycle() -> Dict[str, Any]:
                     "US roofing contractors local official company website contact",
                     "US accounting firms bookkeeping practices official website contact",
                     "US local digital marketing web agencies official website contact",
+                    "US independent HVAC electrical plumbing contractors official company contact",
+                    "US local accounting tax advisory firms official website contact",
+                    "US independent orthodontic and dental practices official website contact",
+                    "US small B2B marketing and IT service agencies official contact",
                 ]
                 recovered = recover_until_compliant(
                     recovery_queries,
                     lambda query: _hunter_search(query, False),
                     _passes_discovery_compliance,
                     target=2,
-                    max_queries=4,
+                    max_queries=8,
                     events=supervisor_events,
                     label="Hunter same-run recovery",
                 )
