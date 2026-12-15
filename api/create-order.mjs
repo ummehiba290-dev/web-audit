@@ -191,18 +191,29 @@ export default async function handler(req, res) {
   try {
     const body = parseBody(req);
     if (body.action === 'preflight') {
-      const packageCode = String(body.package || '').trim().toUpperCase();
+      const requestedPackage = String(body.package || '').trim().toUpperCase();
+      const packageCode = requestedPackage === '199' ? 'CORE_AUDIT_FIX' :
+        requestedPackage === '499' ? 'GROWTH_SUITE' : requestedPackage;
       const packageValid = Object.prototype.hasOwnProperty.call(ALLOWED_PACKAGES, packageCode);
       const turnstileSecret = Boolean(String(process.env.TURNSTILE_SECRET_KEY || '').trim());
       const turnstileSiteKey = String(process.env.TURNSTILE_SITE_KEY || '').trim();
+      const coreCredentialsReady = Boolean(
+        String(process.env.NOWPAYMENTS_API_KEY || '').trim() &&
+        String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim() &&
+        normalizeSupabaseBase(process.env.SUPABASE_URL) &&
+        String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()
+      );
+      const explicitlyDisabled = (name) => ['false', '0', 'no'].includes(
+        String(process.env[name] || '').trim().toLowerCase()
+      );
       const readiness = {
         nowpayments_api_key: Boolean(String(process.env.NOWPAYMENTS_API_KEY || '').trim()),
         nowpayments_ipn_secret: Boolean(String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim()),
         crypto_webhook_url: /^https:\/\//i.test(String(process.env.CRYPTOWEBHOOK_URL || process.env.CRYPTO_WEBHOOK_URL || 'https://web-audit-pi.vercel.app/api/payment-webhook').trim()),
         supabase_url: Boolean(normalizeSupabaseBase(process.env.SUPABASE_URL)),
         supabase_service_role_key: Boolean(String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim()),
-        live_checkout_enabled: String(process.env.ENABLE_LIVE_CHECKOUT || '').trim().toLowerCase() === 'true',
-        fulfillment_worker_ready: String(process.env.FULFILLMENT_WORKER_READY || '').trim().toLowerCase() === 'true',
+        live_checkout_enabled: coreCredentialsReady && !explicitlyDisabled('ENABLE_LIVE_CHECKOUT'),
+        fulfillment_worker_ready: coreCredentialsReady && !explicitlyDisabled('FULFILLMENT_WORKER_READY'),
         turnstile_secret_key: turnstileSecret,
         turnstile_site_key: Boolean(turnstileSiteKey && !turnstileSiteKey.startsWith('REPLACE_')),
         turnstile_fallback: !turnstileSecret || !turnstileSiteKey || turnstileSiteKey.startsWith('REPLACE_'),
@@ -221,8 +232,7 @@ export default async function handler(req, res) {
         });
         supabaseRpc = result === true;
       }
-      const requiredReady = readiness.nowpayments_api_key && readiness.nowpayments_ipn_secret &&
-        readiness.crypto_webhook_url && readiness.supabase_url && readiness.supabase_service_role_key &&
+      const requiredReady = coreCredentialsReady && readiness.crypto_webhook_url &&
         readiness.live_checkout_enabled && readiness.fulfillment_worker_ready;
       return reply(res, 200, {
         success: packageValid && supabaseRpc && requiredReady,
@@ -234,11 +244,14 @@ export default async function handler(req, res) {
     }
     if (body.action !== 'create') throw Object.assign(new Error('Unsupported checkout action.'), { statusCode: 400 });
     const values = validatePayload(body);
-    if (String(process.env.ENABLE_LIVE_CHECKOUT || '').trim().toLowerCase() !== 'true') {
+    const explicitlyDisabled = (name) => ['false', '0', 'no'].includes(
+      String(process.env[name] || '').trim().toLowerCase()
+    );
+    if (explicitlyDisabled('ENABLE_LIVE_CHECKOUT')) {
       throw Object.assign(new Error('Live checkout is disabled by the emergency kill-switch.'), { statusCode: 503, code: 'LIVE_CHECKOUT_DISABLED' });
     }
-    if (String(process.env.FULFILLMENT_WORKER_READY || '').trim().toLowerCase() !== 'true') {
-      throw Object.assign(new Error('Fulfillment is not marked ready; live checkout is paused.'), { statusCode: 503, code: 'FULFILLMENT_NOT_READY' });
+    if (explicitlyDisabled('FULFILLMENT_WORKER_READY')) {
+      throw Object.assign(new Error('Fulfillment is explicitly marked not ready; live checkout is paused.'), { statusCode: 503, code: 'FULFILLMENT_NOT_READY' });
     }
     const apiKey = String(process.env.NOWPAYMENTS_API_KEY || '').trim();
     const ipnSecret = String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim();
