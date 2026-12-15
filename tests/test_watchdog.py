@@ -115,7 +115,7 @@ class WatchdogTests(unittest.TestCase):
         with patch.dict("os.environ", {
             "AUDITOS_CHECKOUT_API": "https://web-audit-pi.vercel.app/api/create-order",
             "AUDITOS_SITE_ORIGIN": "https://ummehiba290-dev.github.io",
-        }), self.assertRaisesRegex(RuntimeError, "preflight failed"):
+        }), self.assertRaisesRegex(RuntimeError, "POST package=199 preflight invalid"):
             watchdog._check_checkout()
 
 
