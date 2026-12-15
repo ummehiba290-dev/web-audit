@@ -85,7 +85,7 @@ async function fetchJson(url, options = {}) {
         new URL(url).pathname === '/v1/invoice' &&
         /(wallet|address|currency|coin|payout|not available|not enabled|not configured|unsupported)/.test(diagnosticText);
       throw Object.assign(new Error(usdtbscWalletUnavailable
-        ? 'NOWPayments cannot create a USDT-BEP20 (usdtbsc) invoice for this merchant account. Check that USDT on BNB Smart Chain is enabled and the merchant receiving/settlement wallet is configured in NOWPayments, then retry.'
+        ? 'NOWPayments cannot create a USDT-BEP20 (usdtbsc) invoice for this merchant account. Check that USDT on BNB Smart Chain is enabled and the merchant receiving/settlement wallet is configured in NOWPayments, then retry. Provider message: ' + String(message).slice(0, 200)
         : String(message).slice(0, 300)), {
         statusCode: 502,
         ...(usdtbscWalletUnavailable ? { code: 'NOWPAYMENTS_USDTBSC_NOT_CONFIGURED' } : {}),
