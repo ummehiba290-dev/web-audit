@@ -68,7 +68,8 @@ class TestGeminiDraftNormalization(unittest.TestCase):
         result = generate_pitch({"business_name": "Example", "domain": "example.com"}, {"reachable": True})
         self.assertTrue(result["ai_generated"])
         self.assertEqual(result["body"].count("ummehiba290@gmail.com"), 1)
-        self.assertEqual(result["body"].count("https://ummehiba290-dev.github.io/web-audit/"), 1)
+        self.assertEqual(result["body"].count("AuditOS: https://ummehiba290-dev.github.io/web-audit/"), 1)
+        self.assertEqual(result["body"].count("Run a pre-filled website scan: https://ummehiba290-dev.github.io/web-audit/?url=example.com"), 1)
 
 
 class TestOutboundContactSafety(unittest.TestCase):

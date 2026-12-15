@@ -5,6 +5,7 @@ import re
 
 from ai_gateway import generate_text
 from guardian import ensure_compliant_pitch
+from urllib.parse import quote
 
 def assert_no_phone_or_whatsapp(text: str) -> None:
     """Fail closed if outbound copy contains a phone number or WhatsApp reference."""
@@ -15,6 +16,14 @@ def assert_no_phone_or_whatsapp(text: str) -> None:
     # are not mistaken for telephone numbers.
     if re.search(r"(?<!\d)\+?\d[\d\s().-]{7,}\d(?!\d)", value):
         raise ValueError("outbound copy contains a phone-number-like sequence")
+
+
+def build_prefilled_audit_url(domain: str) -> str:
+    """Build a domain-only prefilled audit link; reject paths and URL tricks."""
+    value = str(domain or "").strip().lower().rstrip(".")
+    if not re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", value):
+        return "https://ummehiba290-dev.github.io/web-audit/"
+    return "https://ummehiba290-dev.github.io/web-audit/?url=" + quote(value, safe=".-")
 
 
 STRICT_JSON_SYSTEM_PROMPT = (
@@ -32,6 +41,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
     postal_address = os.getenv("BUSINESS_POSTAL_ADDRESS", "").strip()
     canonical_email = "ummehiba290@gmail.com"
     auditos_url = "https://ummehiba290-dev.github.io/web-audit/"
+    prefilled_audit_url = build_prefilled_audit_url(domain)
     tier = "$199 Core Speed & Technical SEO Fix / $499 Growth Suite"
 
     if audit.get("reachable"):
@@ -62,7 +72,8 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         "The Core package focuses on speed and technical SEO fixes; Growth Suite provides a broader growth-focused audit and implementation bundle.\n\n"
         f"{findings}"
         "Would you like details on the $199 Core package or the $499 Growth Suite?\n\n"
-        f"AuditOS: {auditos_url}\n\n"
+        f"AuditOS: {auditos_url}\n"
+        f"Run a pre-filled website scan: {prefilled_audit_url}\n\n"
         "This email is a business solicitation/advertisement.\n"
         f"Business postal address: {postal_address}\n"
         f"{canonical_email}\n"
@@ -120,6 +131,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
             body = (
                 ai_body.rstrip() + "\n\n"
                 f"AuditOS: {auditos_url}\n"
+                f"Run a pre-filled website scan: {prefilled_audit_url}\n"
                 "This email is a business solicitation/advertisement.\n"
                 f"Business postal address: {postal_address}\n"
                 f"{canonical_email}\n"
