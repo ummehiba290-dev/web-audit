@@ -209,7 +209,7 @@ def _is_role_relevant_business_mailbox(address: str) -> bool:
         "security", "cybersecurity", "infosec", "digitalteam", "operations", "business",
         "marketing", "ecommerce", "ecommerce",
     }
-    return local in relevant_mailboxes
+    return compact in relevant_mailboxes
 
 
 def _emails_from_site(base_url: str) -> list:
