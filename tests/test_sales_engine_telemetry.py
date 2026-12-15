@@ -1,0 +1,49 @@
+import os
+import unittest
+from unittest.mock import patch
+
+from boardroom import _sales_engine_run_row, _hold_reason_counts
+
+
+class TestSalesEngineRunTelemetry(unittest.TestCase):
+    def test_run_row_contains_only_aggregate_fields(self):
+        details = {
+            "hunted_total": 12,
+            "prospects_ready_for_dispatch": 2,
+            "prospects_reviewed_this_cycle": 9,
+            "mx_verified_count": 4,
+            "mx_failed_count": 8,
+            "emails_sent_count": 1,
+            "bounces_count": 0,
+            "hold_reason_counts": {"country_unverified": 3, "no_official_email": 2},
+            "recent_outreach": [{"email": "private@example.com", "domain": "private.example"}],
+        }
+        with patch.dict(os.environ, {"GITHUB_RUN_ID": "12345", "GITHUB_RUN_ATTEMPT": "2"}):
+            row = _sales_engine_run_row({}, details)
+        self.assertEqual(row["run_id"], "12345-2")
+        self.assertEqual(row["discovered_count"], 12)
+        self.assertEqual(row["verified_ready_count"], 2)
+        self.assertEqual(row["held_count"], 7)
+        self.assertEqual(row["emails_sent_count"], 1)
+        self.assertEqual(row["hold_reason_counts"]["country_unverified"], 3)
+        serialized = repr(row)
+        self.assertNotIn("private@example.com", serialized)
+        self.assertNotIn("private.example", serialized)
+        self.assertEqual(set(row), {
+            "run_id", "discovered_count", "verified_ready_count", "held_count",
+            "mx_verified_count", "mx_failed_count", "emails_sent_count",
+            "bounces_count", "hold_reason_counts",
+        })
+
+    def test_hold_reason_aggregator_ignores_non_numeric_values_and_sanitizes_keys(self):
+        result = _hold_reason_counts({
+            "country unverified": 2,
+            "no_official_email": "3",
+            "private@example.com": "not-a-count",
+        })
+        self.assertEqual(result, {"country_unverified": 2, "no_official_email": 3})
+        self.assertNotIn("private@example.com", repr(result))
+
+
+if __name__ == "__main__":
+    unittest.main()
