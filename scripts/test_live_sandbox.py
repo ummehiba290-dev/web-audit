@@ -44,6 +44,7 @@ sys.path.insert(0, str(REPO_ROOT))
 _ACTIVE_ORDER_ID = None
 
 from fulfillment.worker import pagespeed_scan, build_optimization_zip
+from supabase_url import normalize_supabase_base
 
 TARGET_URL = "https://ummehiba290-dev.github.io/web-audit/"
 RECIPIENT = "ummehiba290@gmail.com"
@@ -65,9 +66,7 @@ def required_env(name: str) -> str:
 
 
 def supabase_request(method: str, path: str, payload=None):
-    base = required_env("SUPABASE_URL").strip().rstrip("/")
-    while base.lower().endswith("/rest/v1"):
-        base = base[:-8].rstrip("/")
+    base = normalize_supabase_base(required_env("SUPABASE_URL"))
     key = required_env("SUPABASE_SERVICE_ROLE_KEY")
     data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
     headers = {
@@ -175,14 +174,16 @@ def smtp_send_with_250(zip_path: Path, report: dict) -> tuple[str, int, str]:
     return message_id, data_code, data_reply.decode("utf-8", "replace")
 
 
-def _release_unfinished_order() -> None:
+def _release_unfinished_order(error_code: str = "sandbox_script_incomplete") -> None:
+    global _ACTIVE_ORDER_ID
     if _ACTIVE_ORDER_ID:
         try:
             rpc("release_client_order_for_retry", {
                 "p_id": _ACTIVE_ORDER_ID,
-                "p_error_code": "sandbox_script_incomplete",
+                "p_error_code": error_code,
             })
-            log("Cleanup", "Unfinished sandbox lease returned to RETRY.")
+            log("Cleanup", f"Unfinished sandbox lease returned to RETRY ({error_code}).")
+            _ACTIVE_ORDER_ID = None
         except Exception:
             log("Cleanup", "Could not release sandbox lease; database lease expiry will permit recovery.")
 
@@ -321,4 +322,5 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except Exception as exc:
         log("RESULT", "FAIL — " + type(exc).__name__ + ": " + str(exc))
+        _release_unfinished_order("sandbox_" + type(exc).__name__.lower())
         raise SystemExit(1)

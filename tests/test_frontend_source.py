@@ -21,6 +21,13 @@ class FrontendSourceTests(unittest.TestCase):
         self.assertIn("runInstantDiagnostic", html)
         self.assertIn("Schema / JSON-LD", html)
 
+    def test_placeholder_turnstile_is_not_loaded_or_required(self):
+        html = Path("index.html").read_text(encoding="utf-8")
+        self.assertNotIn('data-sitekey="REPLACE_WITH_CLOUDFLARE_TURNSTILE_SITE_KEY"', html)
+        self.assertNotIn('<script src="https://challenges.cloudflare.com/turnstile/v0/api.js"', html)
+        self.assertIn("turnstileConfigured", html)
+        self.assertIn("if (!turnstileConfigured || window.turnstile", html)
+
 
 if __name__ == "__main__":
     unittest.main()

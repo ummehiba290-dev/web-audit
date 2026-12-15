@@ -33,7 +33,6 @@
   }
   </script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     body { font-family: 'Inter', sans-serif; background-color: #07090e; color: #f8fafc; }
@@ -226,7 +225,7 @@
           <div class="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-200">USDT on BNB Smart Chain (BEP20) — secure hosted invoice</div>
           <p class="text-xs text-slate-500 mt-2">Custom project amount must match your written quotation. Paid orders enter the delivery queue only after independent provider verification.</p>
         </div>
-        <div id="turnstileWidget" class="min-h-16" data-sitekey="REPLACE_WITH_CLOUDFLARE_TURNSTILE_SITE_KEY"></div>
+        <div id="turnstileWidget" class="hidden min-h-16" data-sitekey=""></div>
         <p id="checkoutStatus" class="text-xs text-slate-300" role="status" aria-live="polite"></p>
         <button type="submit" class="w-full py-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition">
           Request Official Invoice & Lock Slot →
@@ -439,11 +438,23 @@
 
     // Configure these public values after deploying the API and registering Turnstile.
     window.UMMEHIBA_CHECKOUT_API = 'https://web-audit-pi.vercel.app/api/create-order';
-    const turnstileSiteKey = document.getElementById('turnstileWidget').dataset.sitekey;
+    const turnstileSiteKey = String(document.getElementById('turnstileWidget').dataset.sitekey || '').trim();
+    const turnstileConfigured = Boolean(turnstileSiteKey && !turnstileSiteKey.startsWith('REPLACE_'));
     let turnstileWidgetId = null;
     function renderCheckoutTurnstile() {
-      if (!window.turnstile || !turnstileSiteKey || turnstileSiteKey.startsWith('REPLACE_') || turnstileWidgetId !== null) return;
-      turnstileWidgetId = window.turnstile.render('#turnstileWidget', { sitekey: turnstileSiteKey });
+      if (!turnstileConfigured || window.turnstile || document.getElementById('turnstileApiScript')) return;
+      const widget = document.getElementById('turnstileWidget');
+      widget.classList.remove('hidden');
+      const script = document.createElement('script');
+      script.id = 'turnstileApiScript';
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+      script.async = true; script.defer = true;
+      script.onload = () => {
+        if (window.turnstile && turnstileWidgetId === null) {
+          turnstileWidgetId = window.turnstile.render('#turnstileWidget', { sitekey: turnstileSiteKey });
+        }
+      };
+      document.head.appendChild(script);
     }
     window.addEventListener('load', renderCheckoutTurnstile);
 
@@ -458,7 +469,7 @@
       if (document.getElementById('websiteHoneypot').value) return;
       // Missing/pending Turnstile keys are reported clearly. The API remains
       // fail-closed and will reject checkout until its server-side verifier is configured.
-      let turnstileReady = Boolean(window.turnstile && turnstileWidgetId !== null);
+      let turnstileReady = turnstileConfigured && Boolean(window.turnstile && turnstileWidgetId !== null);
       let token = '';
       if (turnstileReady) {
         try { token = window.turnstile.getResponse(turnstileWidgetId) || ''; }
