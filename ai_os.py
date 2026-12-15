@@ -18,6 +18,9 @@ from pipeline_watchdog import discover_with_fallback, recover_until_compliant, s
 from guardian import notify_red_alert, ensure_compliant_pitch
 from followup_manager import cancel_pending_followups, schedule_followups, due_followups
 
+CYCLE_SEND_CAP = 2
+MAX_SENDS_PER_CYCLE = 2
+
 
 class IntentResult(str):
     """String intent result with legacy comparison aliases for existing integrations."""
@@ -142,6 +145,17 @@ def process_inbound_reply(lead: dict, reply_text: str) -> Dict[str, Any]:
 def _is_country_verification_failure(reason: str) -> bool:
     text = str(reason or "").casefold()
     return "country lacks verified" in text or "country could not be verified" in text
+
+
+def is_dispatch_ready_us_discovery_candidate(candidate: dict) -> bool:
+    """Accept only MX-verified, country-verified US candidates passing outreach compliance."""
+    return (
+        isinstance(candidate, dict)
+        and str(candidate.get("country_code", candidate.get("country", ""))).upper() == "US"
+        and candidate.get("country_verified") is True
+        and candidate.get("email_mx_verified", candidate.get("mx_verified", False)) is True
+        and check_outreach_compliance(candidate)[0]
+    )
 
 
 def queue_has_eligible_compliant_candidate(
@@ -343,7 +357,9 @@ def remove_prospect_from_pool(prospect_pool: list, email_addr: str, domain: str)
     ]
 
 
-def dispatch_due_followups(commander: EmailCommander, crm_data: dict, now=None) -> Dict[str, int]:
+def dispatch_due_followups(
+    commander: EmailCommander, crm_data: dict, now=None, max_sends: int = MAX_SENDS_PER_CYCLE
+) -> Dict[str, int]:
     """Send due Day 3/7 messages only after inbound and compliance checks."""
     if commander.audit_mode:
         return {"sent": 0, "cancelled": 0}
@@ -360,6 +376,8 @@ def dispatch_due_followups(commander: EmailCommander, crm_data: dict, now=None) 
                 cancelled += cancel_pending_followups(lead, "COMPLIANCE_POSTAL_ADDRESS_MISSING")
         return {"sent": 0, "cancelled": cancelled}
     for lead in crm_data.get("leads", []):
+        if sent >= max(0, min(int(max_sends), CYCLE_SEND_CAP)):
+            break
         if not isinstance(lead, dict):
             continue
         email_addr = str(lead.get("email", "")).strip().lower()
@@ -477,7 +495,7 @@ def run_agency_cycle() -> Dict[str, Any]:
     else:
         recovery.observe("Closer", "HEALTHY", "Gmail SMTP/IMAP authentication verified")
     inbound_stats = process_inbound_replies(commander, crm_state)
-    followup_stats = dispatch_due_followups(commander, crm_state)
+    followup_stats = dispatch_due_followups(commander, crm_state, max_sends=CYCLE_SEND_CAP)
     print(f"[*] Inbound replies: {inbound_stats['replies_processed']} | Duplicates skipped: {inbound_stats['duplicates_skipped']}")
 
     # SerpApi has a bounded monthly allowance. Reserve a margin for the no-send
@@ -644,9 +662,9 @@ def run_agency_cycle() -> Dict[str, Any]:
             crm_state["lead_search_cursor"] = (search_cursor + 1) % len(query_catalog)
     try:
         # Permit at most two first-contact attempts per cycle; the rolling reputation cap remains the global 24-hour ceiling.
-        cycle_cap = max(1, min(int(os.getenv("MAX_SENDS_PER_CYCLE", "2")), 2))
+        cycle_cap = max(0, min(int(os.getenv("MAX_SENDS_PER_CYCLE", str(MAX_SENDS_PER_CYCLE))), CYCLE_SEND_CAP) - int(followup_stats.get("sent", 0)))
     except ValueError:
-        cycle_cap = 1
+        cycle_cap = 0
     # Derive the rolling 24-hour ceiling from 30-day sender outcomes.
     # Poor bounce/opt-out rates prevent reputation-based ramp-up; the rolling cap remains enforced below.
     ghost_bounces_reset = reconcile_ghost_bounces(outreach_attempts, crm_state.get("leads", []))
@@ -683,24 +701,24 @@ def run_agency_cycle() -> Dict[str, Any]:
             # If the first market query yields too few compliance-eligible candidates,
             # rotate through a bounded global niche set using keyless search only.
             def _passes_discovery_compliance(candidate):
-                return (
-                    isinstance(candidate, dict)
-                    and candidate.get("country_verified") is True
-                    and check_outreach_compliance(candidate)[0]
-                )
+                return is_dispatch_ready_us_discovery_candidate(candidate)
             if sum(1 for item in leads_discovered if _passes_discovery_compliance(item)) < 2:
                 recovery_queries = [
                     "US independent dentists medical clinics official business website contact",
                     "US roofing contractors local official company website contact",
                     "US accounting firms bookkeeping practices official website contact",
                     "US local digital marketing web agencies official website contact",
+                    "US independent HVAC electrical plumbing contractors official company contact",
+                    "US local accounting tax advisory firms official website contact",
+                    "US independent orthodontic and dental practices official website contact",
+                    "US small B2B marketing and IT service agencies official contact",
                 ]
                 recovered = recover_until_compliant(
                     recovery_queries,
                     lambda query: _hunter_search(query, False),
                     _passes_discovery_compliance,
                     target=2,
-                    max_queries=4,
+                    max_queries=8,
                     events=supervisor_events,
                     label="Hunter same-run recovery",
                 )

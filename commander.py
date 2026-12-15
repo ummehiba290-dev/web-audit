@@ -10,6 +10,8 @@ import time
 import uuid
 from datetime import datetime, timezone
 from email.message import EmailMessage
+
+SEND_THROTTLE_SECONDS = 120
 from typing import List, Dict, Any, Optional
 
 
@@ -181,7 +183,7 @@ class EmailCommander:
             # made by this commander during the current workflow run.
             if self._last_live_send_at is not None:
                 elapsed = time.monotonic() - self._last_live_send_at
-                remaining = 120.0 - elapsed
+                remaining = float(SEND_THROTTLE_SECONDS) - elapsed
                 if remaining > 0:
                     print(f"[EMAIL PACING] Waiting {remaining:.1f}s before the next live SMTP send.")
                     time.sleep(remaining)
