@@ -589,7 +589,7 @@ class TestUmmehibaEnterpriseEngine(unittest.TestCase):
         with patch("commander.smtplib.SMTP_SSL") as mocked_smtp:
             smtp = mocked_smtp.return_value.__enter__.return_value
             smtp.data.return_value = (250, b"2.0.0 accepted")
-            smtp.send_message.return_value = {}
+            smtp.send_message.side_effect = lambda message: (smtp.data(message.as_bytes()) and {})
             self.assertTrue(cmd.dispatch_cold_email("client@example.com", "Hello", "Relevant business audit"))
             sent = smtp.send_message.call_args.args[0]
             body = sent.get_content()
@@ -651,6 +651,8 @@ class TestAgencyParityFixes(unittest.TestCase):
         )
         with patch("commander.smtplib.SMTP_SSL") as mocked_smtp:
             smtp = mocked_smtp.return_value.__enter__.return_value
+            smtp.data.return_value = (250, b"2.0.0 accepted")
+            smtp.send_message.side_effect = lambda message: (smtp.data(message.as_bytes()) and {})
             self.assertTrue(cmd.dispatch_cold_email("client@example.com", "Hello", draft))
             sent = smtp.send_message.call_args.args[0]
         body = sent.get_content()
@@ -668,7 +670,7 @@ class TestAgencyParityFixes(unittest.TestCase):
         with patch("commander.smtplib.SMTP_SSL") as mocked_smtp, patch("commander.time.monotonic", side_effect=[100.0, 150.0, 270.0]), patch("commander.time.sleep") as mocked_sleep:
             smtp = mocked_smtp.return_value.__enter__.return_value
             smtp.data.return_value = (250, b"2.0.0 accepted")
-            smtp.send_message.return_value = {}
+            smtp.send_message.side_effect = lambda message: (smtp.data(message.as_bytes()) and {})
             self.assertTrue(cmd.dispatch_cold_email("one@example.com", "One", "First"))
             self.assertTrue(cmd.dispatch_cold_email("two@example.com", "Two", "Second"))
         mocked_sleep.assert_called_once_with(70.0)
