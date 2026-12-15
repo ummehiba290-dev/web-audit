@@ -112,6 +112,8 @@ async function fetchJson(url, options = {}) {
   }
 }
 
+// Turnstile fallback never bypasses abuse controls: it must consume the
+// durable per-IP slot before any order or invoice side effect.
 async function consumeCheckoutRateLimit(remoteIp) {
   if (!remoteIp) throw Object.assign(new Error('Unable to verify the client network. Please retry.'), {
     statusCode: 503, code: 'CHECKOUT_RATE_LIMIT_UNAVAILABLE',
