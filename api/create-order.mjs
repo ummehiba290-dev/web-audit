@@ -188,6 +188,7 @@ export default async function handler(req, res) {
       const packageCode = String(body.package || '').trim().toUpperCase();
       const packageValid = Object.prototype.hasOwnProperty.call(ALLOWED_PACKAGES, packageCode);
       const turnstileSecret = Boolean(String(process.env.TURNSTILE_SECRET_KEY || '').trim());
+      const turnstileSiteKey = String(process.env.TURNSTILE_SITE_KEY || '').trim();
       const readiness = {
         nowpayments_api_key: Boolean(String(process.env.NOWPAYMENTS_API_KEY || '').trim()),
         nowpayments_ipn_secret: Boolean(String(process.env.NOWPAYMENTS_IPN_SECRET || '').trim()),
@@ -197,7 +198,8 @@ export default async function handler(req, res) {
         live_checkout_enabled: String(process.env.ENABLE_LIVE_CHECKOUT || '').trim().toLowerCase() === 'true',
         fulfillment_worker_ready: String(process.env.FULFILLMENT_WORKER_READY || '').trim().toLowerCase() === 'true',
         turnstile_secret_key: turnstileSecret,
-        turnstile_fallback: !turnstileSecret,
+        turnstile_site_key: Boolean(turnstileSiteKey && !turnstileSiteKey.startsWith('REPLACE_')),
+        turnstile_fallback: !turnstileSecret || !turnstileSiteKey || turnstileSiteKey.startsWith('REPLACE_'),
       };
       readiness.missing_variables = [];
       if (!readiness.nowpayments_api_key) readiness.missing_variables.push('NOWPAYMENTS_API_KEY');
