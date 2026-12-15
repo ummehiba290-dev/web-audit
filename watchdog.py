@@ -94,11 +94,15 @@ def _recent_sales_engine_sends_24h():
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
     query = urllib.parse.urlencode({"select": "run_id,emails_sent_count", "created_at": "gte." + cutoff, "order": "created_at.desc", "limit": "200"})
     url = base + "/rest/v1/sales_engine_runs?" + query
-    with _get(url, {"apikey": key, "Authorization": "Bearer " + key, "Accept": "application/json"}) as response:
-        rows = json.loads(response.read(500000).decode("utf-8"))
-    if not isinstance(rows, list):
-        raise RuntimeError("sales_engine_runs returned an invalid 24-hour payload")
-    return sum(max(0, int(row.get("emails_sent_count", 0) or 0)) for row in rows if isinstance(row, dict))
+    try:
+        with _get(url, {"apikey": key, "Authorization": "Bearer " + key, "Accept": "application/json"}) as response:
+            rows = json.loads(response.read(500000).decode("utf-8"))
+        if not isinstance(rows, list):
+            raise RuntimeError("sales_engine_runs returned an invalid 24-hour payload")
+        return sum(max(0, int(row.get("emails_sent_count", 0) or 0)) for row in rows if isinstance(row, dict))
+    except Exception as exc:
+        print(f"[WATCHDOG] sales_engine_runs 24h telemetry unavailable ({type(exc).__name__}); using CRM evidence.")
+        return None
 
 
 def _rolling_send_health(state):
@@ -176,7 +180,6 @@ def _notify(component, error):
                    f"Component: {_safe(component)}. Error: {_safe(error)}. Immediate inspection required.",
         "allowed_mentions": {"parse": ["everyone"]},
     }
-    data = json.dumps(payload).encode("utf-8")
     for hook in hooks:
         try:
             status = post_discord_webhook(hook, payload, timeout=10)
