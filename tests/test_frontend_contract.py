@@ -20,10 +20,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("No score is invented", self.html)
 
     def test_google_search_console_canonical_and_jsonld_schema_are_present_and_valid(self):
-        self.assertRegex(self.html, r'<meta\\s+name="google-site-verification"\\s+content="[^"]+"')
+        self.assertRegex(self.html, r'<meta\s+name="google-site-verification"\s+content="[^"]+"')
         self.assertIn('<link rel="canonical" href="https://ummehiba290-dev.github.io/web-audit/">', self.html)
         match = re.search(
-            r'<script\\s+type="application/ld\\+json">([\\s\\S]*?)</script>',
+            r'<script\s+type="application/ld\+json">([\s\S]*?)</script>',
             self.html,
             re.I,
         )
