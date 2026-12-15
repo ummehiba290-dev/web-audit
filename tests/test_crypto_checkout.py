@@ -144,9 +144,9 @@ class TestCryptoCheckout(unittest.TestCase):
         with patch.dict("os.environ", {
             "NOWPAYMENTS_IPN_SECRET": "test-ipn-secret",
             "NOWPAYMENTS_API_KEY": "test-nowpayments-key",
-        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \\
-             patch("api.crypto_checkout._request_json", return_value=verified), \\
-             patch("api.crypto_checkout._supabase", side_effect=fake_supabase), \\
+        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
+             patch("api.crypto_checkout._request_json", return_value=verified), \
+             patch("api.crypto_checkout._supabase", side_effect=fake_supabase), \
              patch("api.crypto_checkout._send_verified_payment_alert") as alert:
             result = _process_ipn({"payment_id": "12345"}, "valid-signature")
 
@@ -183,9 +183,9 @@ class TestCryptoCheckout(unittest.TestCase):
         with patch.dict("os.environ", {
             "NOWPAYMENTS_IPN_SECRET": "test-ipn-secret",
             "NOWPAYMENTS_API_KEY": "test-nowpayments-key",
-        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \\
-             patch("api.crypto_checkout._request_json", return_value=verified), \\
-             patch("api.crypto_checkout._supabase", side_effect=fake_supabase), \\
+        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
+             patch("api.crypto_checkout._request_json", return_value=verified), \
+             patch("api.crypto_checkout._supabase", side_effect=fake_supabase), \
              patch("api.crypto_checkout._send_verified_payment_alert") as alert:
             result = _process_ipn({"payment_id": "12345"}, "valid-signature")
 
