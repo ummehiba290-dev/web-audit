@@ -295,6 +295,7 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           AUDIT_MODE: ${{ github.event.inputs.mode == 'hunter-test' && 'true' || 'false' }}
+          HUNTER_INGEST_ONLY: 'true'
           CRM_ENCRYPTION_KEY: ${{ secrets.CRM_ENCRYPTION_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -328,9 +329,10 @@ jobs:
   # Public metrics are deliberately not pushed from scheduled runs: this avoids
       # concurrent commits and keeps the workflow token read-only.
       - name: Upload Encrypted CRM Artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: encrypted-crm-memory
           path: agency_memory.enc
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 7
