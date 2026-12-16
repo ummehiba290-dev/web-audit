@@ -213,6 +213,10 @@ def check_outreach_compliance(lead: dict) -> tuple[bool, str]:
         return False, f"{country.title()} outreach requires recorded consent evidence before any marketing email"
 
     if country == "united kingdom":
+        # Fail closed before any UK-specific qualification or LIA templating.
+        # Workflow metadata is an operator attestation, not a default.
+        if not _uk_lia_policy_is_operator_approved():
+            return False, "BLOCKED_MISSING_UK_LIA_ATTESTATION"
         if str(lead.get("subscriber_type", "")).casefold() != "corporate":
             return False, "UK recipient is not verified as a corporate subscriber"
         record_preapproved_uk_b2b_lia(lead)
