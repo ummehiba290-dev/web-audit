@@ -147,7 +147,7 @@ class TestCountryVerification(unittest.TestCase):
 
     def test_official_jsonld_us_country_verifies_without_nominatim(self):
         page = '''<script type="application/ld+json">
-        {"@type":"LocalBusiness","address":{"@type":"PostalAddress","addressCountry":"US"}}
+        {"@type":"LocalBusiness","address":{"@type":"PostalAddress","streetAddress":"1200 Main Street","addressLocality":"Houston","addressRegion":"TX","postalCode":"77002","addressCountry":"US"}}
         </script>'''
         result = cv.verify_us_secondary_evidence("example.com", page)
         self.assertTrue(result["country_verified"])
@@ -155,7 +155,7 @@ class TestCountryVerification(unittest.TestCase):
         self.assertEqual(result["country_source"], "official_site_jsonld_address_country")
 
     def test_official_state_and_zip_verifies_us(self):
-        page = "<footer>Houston, Texas 77002</footer>"
+        page = "<footer>1200 Main Street, Houston, Texas 77002</footer>"
         result = cv.verify_us_secondary_evidence("example.com", page)
         self.assertTrue(result["country_verified"])
         self.assertEqual(result["country_source"], "official_site_us_state_zip")
@@ -166,11 +166,37 @@ class TestCountryVerification(unittest.TestCase):
         self.assertFalse(result["country_verified"])
 
     def test_target_city_state_must_match_official_site(self):
-        page = "<footer>Houston, Texas — Call +1 (713) 555-0123</footer>"
+        page = "<footer>1200 Main Street, Houston, Texas 77002 — Call +1 (713) 555-0123</footer>"
         result = cv.verify_us_secondary_evidence("example.com", page, discovery_context="Houston, Texas dentist")
         self.assertTrue(result["country_verified"])
         self.assertIn("city_state_target", result["country_source"])
 
+    def test_us_state_zip_abbreviations_verify_across_multiple_states(self):
+        samples = [
+            ("1200 Main Street, Houston, TX 77002", "official_site_city_state_zip"),
+            ("88 Ocean Drive, Miami, FL 33139", "official_site_city_state_zip"),
+            ("500 Pine Street, Seattle, WA 98101", "official_site_city_state_zip"),
+            ("40 Boylston Street, Boston, MA 02116", "official_site_city_state_zip"),
+        ]
+        for address, expected_source in samples:
+            with self.subTest(address=address):
+                result = cv.verify_us_secondary_evidence("example.com", f"<address>{address}</address>")
+                self.assertTrue(result["country_verified"])
+                self.assertEqual(result["country_source"], expected_source)
+
+    def test_isolated_state_zip_mention_does_not_verify_us(self):
+        page = "<p>We serve Texas and have clients in ZIP 77002.</p>"
+        result = cv.verify_us_secondary_evidence("example.com", page)
+        self.assertFalse(result["country_verified"])
+
+    def test_schema_postal_address_requires_complete_first_party_fields(self):
+        page = '''<script type="application/ld+json">
+        {"@type":"LocalBusiness","address":{"@type":"PostalAddress",
+         "addressLocality":"Houston","addressRegion":"TX","postalCode":"77002",
+         "addressCountry":"US"}}
+        </script>'''
+        result = cv.verify_us_secondary_evidence("example.com", page)
+        self.assertFalse(result["country_verified"])
 
 
 if __name__ == "__main__":
