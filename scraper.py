@@ -816,26 +816,33 @@ def _discover_overpass_website_leads(city, category, limit):
             page = html.unescape(_fetch_text(base_url, timeout=7))
         except Exception:
             page = ""
+        # Crawl first so postal evidence on /contact and /about pages is available
+        # before the qualification gate; city/state hints alone never qualify a lead.
+        contacts = crawl_domain_contacts(base_url)
         page_fields = _first_party_us_postal_fields(page)
+        contact_postal = next((item for item in contacts
+                               if item.get("address") and item.get("city")
+                               and item.get("state") and item.get("postcode")), {})
         postal_text = ", ".join(x for x in (
-            page_fields.get("address") or street, page_fields.get("city") or locality,
-            page_fields.get("state") or state, page_fields.get("postcode") or postcode
+            page_fields.get("address") or contact_postal.get("address") or street,
+            page_fields.get("city") or contact_postal.get("city") or locality,
+            page_fields.get("state") or contact_postal.get("state") or state,
+            page_fields.get("postcode") or contact_postal.get("postcode") or postcode
         ) if x)
         page_postal = bool(page_fields.get("address") and page_fields.get("postcode"))
-        postal = verify_us_secondary_evidence(domain, page, postal_text, f"{locality}, {state} {category}") if (page_postal or osm_postal) else {"country_verified": False}
+        contact_postal_complete = bool(contact_postal)
+        postal = verify_us_secondary_evidence(
+            domain, page, postal_text, f"{locality}, {state} {category}"
+        ) if (page_postal or contact_postal_complete or osm_postal) else {"country_verified": False}
         if not postal.get("country_verified"):
             print(f"[OVERPASS] Holding {domain}: US postal evidence not verified.")
             continue
-        for source in crawl_domain_contacts(base_url):
+        for source in contacts:
             email = str(source.get("email") or "").strip().lower()
             if not email or email in emails or not is_business_email_for_domain(email, domain):
                 continue
             if not is_valid_email_and_mx(email, check_dns=True):
                 continue
-            source_postal = bool(source.get("address") and source.get("postcode"))
-            if source_postal:
-                contact_address = ", ".join(str(source.get(k) or "") for k in ("address", "city", "state", "postcode"))
-                postal = verify_us_secondary_evidence(domain, "", contact_address, f"{locality}, {state} {category}")
             if not postal.get("country_verified"):
                 continue
             emails.add(email)
