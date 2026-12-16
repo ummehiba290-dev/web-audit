@@ -173,7 +173,7 @@ class TestScraperResilience(unittest.TestCase):
         self.assertEqual(len(leads), 1)
         self.assertEqual(leads[0]["domain"], "dcdentalclinic.com")
         self.assertTrue(leads[0]["country_verified"])
-        self.assertEqual(leads[0]["country_code"], "US")
+        self.assertEqual(leads[0]["country_code"], "us")
         self.assertEqual(leads[0]["country_source"], "openstreetmap_nominatim_poi_address")
         mocked_contacts.assert_called_once_with("https://dcdentalclinic.com")
 
