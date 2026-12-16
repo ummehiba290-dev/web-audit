@@ -214,6 +214,11 @@ def _fetch_text(url: str, timeout: int = 5) -> str:
         return response.read(500000).decode("utf-8", errors="ignore")
 
 
+def crawl_domain_contacts(base_url: str) -> list:
+    """Crawl a business website and its public contact pages for published email addresses."""
+    return _email_sources_from_site(base_url)
+
+
 def _email_sources_from_site(base_url: str) -> list:
     """Return public business emails with the exact page where each was published."""
     found = {}
@@ -507,10 +512,24 @@ def discover_verified_leads(query: str = "small businesses needing web developme
             if len(results) >= limit or len(seen_domains) >= MAX_DOMAIN_CANDIDATES:
                 break
             funnel["searched"] += 1
-            link = item.get("link", "")
+            link = str(item.get("link") or item.get("url") or item.get("redirect_link") or "")
             domain = extract_actual_domain(link)
-            title = str(item.get("title", "") or "")
-            snippet = str(item.get("snippet", "") or "")
+            title = str(item.get("title", "") or item.get("name", "") or "")
+            snippet = str(item.get("snippet", "") or item.get("description", "") or "")
+            parsed_log_url = urllib.parse.urlsplit(html.unescape(link))
+            safe_raw_link = urllib.parse.urlunsplit((parsed_log_url.scheme, parsed_log_url.netloc, parsed_log_url.path, "", ""))
+            safe_raw_link = re.sub(r"(?i)(?:phone|mobile|tel|whatsapp)[^&]*", "[redacted]", safe_raw_link)
+            is_smb = bool(domain and (
+                is_local_smb_result(domain, title, snippet)
+                or (
+                    any(term in search_query.casefold() for term in LOCAL_SMB_TERMS)
+                    and not _is_excluded_directory_result(domain, title, snippet)
+                    and domain.rsplit(".", 1)[-1] not in EXCLUDED_NONCOMMERCIAL_TLDS
+                    and not any(token in domain for token in EXCLUDED_TRADE_DOMAIN_TOKENS)
+                    and not any(term in f"{title} {snippet}".casefold() for term in NON_SMB_TERMS)
+                )
+            ))
+            print(f"[SEARCH RAW] engine={payload.get('provider', 'serpapi' if use_paid_search else 'keyless')} | link={safe_raw_link} | extracted_domain={domain} | is_smb={is_smb}")
             if not domain:
                 continue
             if domain in seen_domains or domain in known_domains:
@@ -518,7 +537,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                 funnel["outcomes"]["DUPLICATE"] += 1
                 print(f"[HUNTER CANDIDATE] {domain} | DUPLICATE")
                 continue
-            if (not is_local_smb_result(domain, title, snippet)
+            if (not is_smb
                     or any(domain == x or domain.endswith("." + x) for x in
                            ("google.com", "bing.com", "facebook.com", "instagram.com", "linkedin.com", "wikipedia.org"))):
                 continue
@@ -546,7 +565,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                     print(f"[COUNTRY VERIFY] Official-site fallback unavailable ({type(exc).__name__}); country remains unverified.")
             if not country_evidence.get("country_verified"):
                 hold_reason_counts["country_unverified"] += 1
-            email_sources = _email_sources_from_site(base_url)
+            email_sources = crawl_domain_contacts(base_url)
             funnel["domains_crawled"] += 1
             print(f"[HUNTER CANDIDATE] {domain} | CRAWLED")
             domain_sources = [
@@ -912,6 +931,12 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
             break
         addr = place.get("address") if isinstance(place.get("address"), dict) else {}
         tags = place.get("extratags") if isinstance(place.get("extratags"), dict) else {}
+        object_tags = place.get("tags") if isinstance(place.get("tags"), dict) else {}
+        website = str(
+            tags.get("website") or tags.get("contact:website") or tags.get("url")
+            or object_tags.get("website") or object_tags.get("contact:website")
+            or object_tags.get("url") or ""
+        ).strip()
         names = place.get("namedetails") if isinstance(place.get("namedetails"), dict) else {}
         name = str(names.get("name") or place.get("name") or "").strip()
         locality = str(addr.get("city") or addr.get("town") or addr.get("village") or addr.get("municipality") or "").strip()
@@ -922,7 +947,6 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
             " ".join(x for x in (str(addr.get("house_number") or ""), road) if x),
             locality, str(addr.get("state") or ""), str(addr.get("postcode") or ""), country_name
         ) if x)
-        website = str(tags.get("website") or tags.get("contact:website") or "").strip()
         domain = extract_actual_domain(website)
         if (not website or not domain or domain in seen_domains
                 or _is_excluded_directory_result(domain, name, "")):
@@ -947,12 +971,14 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
             else secondary_country.get("country_source", "official_site_us_postal_address")
         )
         seen_domains.add(domain)
+        print(f"[OSM POI WEBSITE] name={name[:80]} | domain={domain} | country_verified={osm_country_verified} | source=openstreetmap")
+        print(f"[HUNTER CANDIDATE] {domain} | CRAWLED")
         _country, subscriber_type = _country_and_subscriber_type_from_site(base_url)
         # A named local-business POI with its own official website is a commercial SMB lead;
         # retain structured Schema.org classification when the site provides it.
         if not subscriber_type and name and website:
             subscriber_type = "corporate"
-        for source in _email_sources_from_site(base_url):
+        for source in crawl_domain_contacts(base_url):
             address = source["email"]
             if (address in seen_emails or not is_business_email_for_domain(address, domain)
                     or not is_valid_email_and_mx(address, check_dns=True)):
