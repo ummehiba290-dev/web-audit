@@ -252,7 +252,7 @@ jobs:
   hunter-smoke:
     if: github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (github.event.inputs.mode == 'hunter-test' || github.event.inputs.mode == 'production'))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     # Keep the PR test process hermetic: repository secrets/vars must not alter
     # compliance, Discord, CRM, or SMTP unit-test behavior.
     steps:
@@ -291,10 +291,10 @@ jobs:
         if: github.event_name == 'pull_request'
         run: python -m unittest discover -s tests -p "test_hunter_pr_smoke.py" -v
 
-      - name: Execute hunter cycle in audit-only mode
+      - name: Execute hunter cycle with mode-aware CRM ingestion
         if: github.event_name != 'pull_request'
         env:
-          AUDIT_MODE: 'true'
+          AUDIT_MODE: ${{ github.event.inputs.mode == 'hunter-test' && 'true' || 'false' }}
           CRM_ENCRYPTION_KEY: ${{ secrets.CRM_ENCRYPTION_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
