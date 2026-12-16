@@ -247,7 +247,7 @@ def verify_us_secondary_evidence(domain: str, official_page: str,
     state_codes = "|".join(sorted(states.values()))
     address_text = " ".join((page, str(public_address or "")))
     city_state_zip = re.compile(
-        rf"\b[A-Z][A-Za-z .'-]{{1,48}},\s*(?:{state_names}|{state_codes})\s+\d{{5}}(?:-\d{{4}})?\b",
+        rf"\b[A-Z][A-Za-z .'-]{1,48},\s*(?:{state_names}|{state_codes})\s+\d{5}(?:-\d{4})?\b",
         re.I,
     )
     if city_state_zip.search(address_text):
@@ -256,10 +256,10 @@ def verify_us_secondary_evidence(domain: str, official_page: str,
 
     # Context is only corroborative; the exact target city/state must also appear
     # as a contiguous postal address on the official first-party page.
-    pair = re.search(rf"\b([A-Z][A-Za-z .'-]{{2,40}}),\s*({state_names})\b", context, re.I)
+    pair = re.search(rf"\b([A-Z][A-Za-z .'-]{2,40}),\s*({state_names})\b", context, re.I)
     if pair:
         city, state = pair.group(1).strip(), pair.group(2).strip()
-        if re.search(rf"\b{re.escape(city)}\s*,\s*{re.escape(state)}\s+\d{{5}}(?:-\d{{4}})?\b", address_text, re.I):
+        if re.search(rf"\b{re.escape(city)}\s*,\s*{re.escape(state)}\s+\d{5}(?:-\d{4})?\b", address_text, re.I):
             return {"country": "US", "country_name": "United States",
                     "country_verified": True, "country_source": "official_site_city_state_zip_target"}
     return {"country": "", "country_name": "", "country_verified": False, "country_source": ""}
