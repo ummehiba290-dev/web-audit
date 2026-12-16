@@ -777,7 +777,7 @@ def _discover_overpass_website_leads(city, category, limit):
     payload = None
     for endpoint in OVERPASS_ENDPOINTS:
         try:
-            request = urllib.request.Request(endpoint, data=query.encode("utf-8"), method="POST",
+            request = urllib.request.Request(endpoint, data=urllib.parse.urlencode({"data": query}).encode("utf-8"), method="POST",
                 headers={"User-Agent": "UmmehibaLeadResearch/1.0 (+https://ummehiba290-dev.github.io/portfolio/)",
                          "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"})
             with safe_urlopen(request, timeout=35) as response:
