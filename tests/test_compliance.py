@@ -54,7 +54,11 @@ class TestOutreachCompliance(unittest.TestCase):
         ok, _ = check_outreach_compliance({"country": "United States", "subscriber_type": "corporate"})
         self.assertFalse(ok)
 
-    @patch.dict(os.environ, {"OUTREACH_APPROVED_COUNTRIES": "United States", "BUSINESS_POSTAL_ADDRESS": "Registered business mailbox, City, ZIP"})
+    @patch.dict(os.environ, {
+        "OUTREACH_APPROVED_COUNTRIES": "United States",
+        "BUSINESS_POSTAL_ADDRESS": "Registered business mailbox, City, ZIP",
+        "BUSINESS_POSTAL_ADDRESS_VERIFIED": "",
+    }, clear=False)
     def test_blocks_unverified_postal_address(self):
         ok, reason = check_outreach_compliance({"country": "United States", "subscriber_type": "corporate"})
         self.assertFalse(ok)
