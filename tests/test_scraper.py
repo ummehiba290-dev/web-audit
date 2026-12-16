@@ -357,7 +357,15 @@ class TestOverpassWebsiteFirst(unittest.TestCase):
         self.assertEqual(leads[0]["domain"], "houstonfamilydental.test")
         self.assertEqual(leads[0]["status"], "VERIFIED_READY")
         self.assertTrue(leads[0]["country_verified"])
+        self.assertTrue(leads[0]["postal_verified"])
+        self.assertTrue(leads[0]["mx_verified"])
         self.assertTrue(leads[0]["email_mx_verified"])
+        funnel = scraper.LAST_CANDIDATE_FUNNEL
+        self.assertEqual(funnel["domains_crawled"], 1)
+        self.assertEqual(funnel["emails_found"], 1)
+        self.assertEqual(funnel["mx_passed"], 1)
+        self.assertEqual(funnel["country_verified"], 1)
+        self.assertEqual(funnel["verified_ready"], 1)
         crawl.assert_called_once_with("https://houstonfamilydental.test")
         mx.assert_called_once_with("office@houstonfamilydental.test", check_dns=True)
 
