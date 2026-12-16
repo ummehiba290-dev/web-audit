@@ -169,7 +169,7 @@ class TestScraperResilience(unittest.TestCase):
                     "osm_type": "node", "osm_id": 12345
                 }]).encode()
         mocked_open.return_value = OSMResponse()
-        leads = scraper.discover_osm_b2b_leads(limit=2)
+        leads = scraper._discover_overpass_website_leads("Houston, Texas", "dentist", 2)
         self.assertEqual(len(leads), 1)
         self.assertEqual(leads[0]["domain"], "dcdentalclinic.com")
         self.assertTrue(leads[0]["country_verified"])
@@ -262,7 +262,7 @@ class TestScraperResilience(unittest.TestCase):
             "source_type": "public_contact_page",
             "address": "44 Oak St", "city": "Houston", "state": "TX", "postcode": "77002"
         }]
-        with patch.object(scraper, "safe_urlopen", return_value=Response()), \
+        with patch.object(scraper, "safe_urlopen", return_value=Response()) as mocked_open, \
              patch.object(scraper, "_fetch_text", return_value="<html>Roofing company</html>"), \
              patch.object(scraper, "crawl_domain_contacts", return_value=contacts) as crawl, \
              patch.object(scraper, "is_valid_email_and_mx", return_value=True), \
@@ -369,7 +369,12 @@ class TestOverpassWebsiteFirst(unittest.TestCase):
         self.assertEqual(funnel["emails_found"], 1)
         self.assertEqual(funnel["mx_passed"], 1)
         self.assertEqual(funnel["country_verified"], 1)
-        self.assertEqual(funnel["verified_ready"], 0)
+        self.assertEqual(funnel["verified_ready"], 1)
+        from urllib.parse import parse_qs
+        query = parse_qs(mocked_open.call_args.args[0].data.decode("utf-8"))["data"][0]
+        self.assertIn("[out:json][timeout:25];", query)
+        self.assertTrue(query.endswith("out tags center 40;"))
+        self.assertNotIn("out body", query)
         crawl.assert_called_once_with("https://houstonfamilydental.test")
         mx.assert_called_once_with("office@houstonfamilydental.test", check_dns=True)
 
