@@ -6,11 +6,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-TRANSIENT_HTTP_ERRORS = {429, 500, 502, 503, 504}
-RETRY_DELAYS_SECONDS = (1, 2, 4)
-DEFAULT_MODEL = "gemini-3.8-flash"
-# Current supported fallback IDs; retired 1.5/2.0/2.5 names are intentionally excluded.
-DEFAULT_FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.1-flash-lite")
+TRANSIENT_HTTP_ERRORS = {500, 502, 504}
+RETRY_DELAYS_SECONDS = (1, 2)
+DEFAULT_MODEL = "gemini-2.5-flash"
+# Keep a short, ordered compatibility chain; operators may override it explicitly.
+DEFAULT_FALLBACK_MODELS = ("gemini-2.0-flash", "gemini-3.5-flash-lite")
 
 
 def _extract_text(data):
@@ -25,7 +25,7 @@ def _extract_text(data):
     return None
 
 
-def _request_model(api_key, model, system_prompt, prompt, timeout):
+def _request_model(api_key, model, system_prompt, prompt, request_timeout):
     model_path = urllib.parse.quote(model, safe="-._")
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_path}:generateContent"
     payload = {
@@ -75,6 +75,8 @@ def generate_text(prompt, timeout=90, system_prompt=None):
     configured = os.getenv("GEMINI_FALLBACK_MODELS", "").strip()
     fallbacks = [item.strip() for item in configured.split(",") if item.strip()] if configured else list(DEFAULT_FALLBACK_MODELS)
     models = list(dict.fromkeys([primary] + fallbacks))
+    # Bound each provider attempt even if a caller accidentally supplies a very large timeout.
+    request_timeout = max(1, min(float(timeout), 20.0))
     failures = []
 
     for model_index, model in enumerate(models):
@@ -113,6 +115,11 @@ def generate_text(prompt, timeout=90, system_prompt=None):
                     except (ValueError, AttributeError):
                         detail += f" — {response_body}"
                 failures.append(detail)
+                # Quota, overload and unknown-model responses should not burn the
+                # cycle on retries: move immediately to the next configured model.
+                if exc.code in (404, 429, 503) and model_index + 1 < len(models):
+                    print(f"[AI GATEWAY] Model {model} unavailable (HTTP {exc.code}); switching immediately to fallback.")
+                    break
                 if exc.code in TRANSIENT_HTTP_ERRORS and attempt < len(RETRY_DELAYS_SECONDS):
                     delay = RETRY_DELAYS_SECONDS[attempt]
                     print(f"[AI GATEWAY] Temporary HTTP {exc.code}; retry {attempt + 1} in {delay}s.")
