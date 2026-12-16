@@ -8,9 +8,9 @@ import urllib.request
 
 TRANSIENT_HTTP_ERRORS = {500, 502, 504}
 RETRY_DELAYS_SECONDS = (1, 2)
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.8-flash"
 # Keep a short, ordered compatibility chain; operators may override it explicitly.
-DEFAULT_FALLBACK_MODELS = ("gemini-2.0-flash", "gemini-3.5-flash-lite")
+DEFAULT_FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash-lite")
 
 
 def _extract_text(data):
