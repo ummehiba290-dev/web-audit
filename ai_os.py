@@ -484,6 +484,8 @@ def _log_requalification_summary(transition_counts: dict) -> None:
 
 
 def run_agency_cycle() -> Dict[str, Any]:
+    LAST_CANDIDATE_FUNNEL.clear()
+    LAST_DISCOVERY_HOLD_REASONS.clear()
     cycle_started_at = datetime.now(timezone.utc).isoformat()
     supervisor_events = []
     recovery = AgentRecoveryController(supervisor_events)
@@ -774,6 +776,19 @@ def run_agency_cycle() -> Dict[str, Any]:
             recovery.observe("Hunter", "DEGRADED", f"discovery failed ({type(exc).__name__})")
             supervisor_events.append(f"Hunter discovery stopped safely ({type(exc).__name__}).")
             leads_discovered = []
+    funnel = LAST_CANDIDATE_FUNNEL
+    print("[HUNTER FUNNEL SUMMARY]")
+    print("| Searched | Domains Crawled | Emails Found | MX Passed | Country Verified | Duplicates | VERIFIED_READY |")
+    print("|---:|---:|---:|---:|---:|---:|---:|")
+    print("| {searched} | {domains_crawled} | {emails_found} | {mx_passed} | {country_verified} | {duplicates} | {verified_ready} |".format(
+        searched=int(funnel.get("searched", 0) or 0),
+        domains_crawled=int(funnel.get("domains_crawled", 0) or 0),
+        emails_found=int(funnel.get("emails_found", 0) or 0),
+        mx_passed=int(funnel.get("mx_passed", 0) or 0),
+        country_verified=int(funnel.get("country_verified", 0) or 0),
+        duplicates=int(funnel.get("duplicates", 0) or 0),
+        verified_ready=int(funnel.get("verified_ready", 0) or 0),
+    ))
     # Add every newly discovered contact to the encrypted pending queue once.
     # The queue survives AUDIT_ONLY runs and can be reconsidered after approval.
     archived_keys = {
