@@ -58,7 +58,8 @@ class DiscoveryHardeningTests(unittest.TestCase):
     def test_nominatim_poi_result_requires_public_site_contact_and_mx(
         self, mocked_open, country, contacts, mx
     ):
-        leads = scraper.discover_osm_b2b_leads(limit=1)
+        with patch.object(scraper, "_discover_overpass_website_leads", return_value=[]):
+            leads = scraper.discover_osm_b2b_leads(limit=1)
         self.assertEqual(len(leads), 1)
         self.assertTrue(leads[0]["email_mx_verified"])
         self.assertEqual(leads[0]["discovery_source"], "openstreetmap_nominatim_search_api")
@@ -84,7 +85,8 @@ class DiscoveryHardeningTests(unittest.TestCase):
             def read(self, *args): return b"<html>captcha verify you are human</html>"
 
         mocked_open.return_value = ChallengeResponse()
-        leads = scraper.discover_osm_b2b_leads(limit=1)
+        with patch.object(scraper, "_discover_overpass_website_leads", return_value=[]):
+            leads = scraper.discover_osm_b2b_leads(limit=1)
         self.assertEqual(leads[0]["business_name"], "Fallback Dentist")
         fallback_search.assert_called_once()
         self.assertFalse(fallback_search.call_args.kwargs["use_serpapi"])

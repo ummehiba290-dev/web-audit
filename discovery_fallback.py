@@ -22,25 +22,21 @@ class _Parser(HTMLParser):
         self._anchors = []
         self._current = None
         self._h2_depth = 0
-        self._result_context = 0
+        self._bing_result_depth = 0
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         classes = set((attrs.get("class") or "").split())
         if tag.lower() == "h2":
             self._h2_depth += 1
-        if tag.lower() in {"li", "div"} and any(
-            token in " ".join(classes).casefold()
-            for token in ("result", "b_algo", "web-result")
-        ):
-            self._result_context += 1
+        if tag.lower() == "li" and "b_algo" in classes:
+            self._bing_result_depth += 1
         if tag.lower() == "a":
             href = attrs.get("href", "")
             class_text = " ".join(classes).casefold()
             is_ddg = bool(classes.intersection({"result__a", "result-link", "result-link-a"}))
-            is_bing = self.provider == "bing" and self._h2_depth > 0
-            is_generic_result = self.provider == "bing" and self._result_context > 0
-            if is_ddg or is_bing or is_generic_result:
+            is_bing_organic = self.provider == "bing" and self._bing_result_depth > 0 and self._h2_depth > 0
+            if is_ddg or is_bing_organic:
                 self._current = {"href": href, "text": []}
 
     def handle_data(self, data):
@@ -58,8 +54,8 @@ class _Parser(HTMLParser):
             self._current = None
         elif tag.lower() == "h2":
             self._h2_depth = max(0, self._h2_depth - 1)
-        elif tag.lower() in {"li", "div"} and self._result_context:
-            self._result_context -= 1
+        elif tag.lower() == "li" and self._bing_result_depth:
+            self._bing_result_depth -= 1
 
     @staticmethod
     def _normalise_href(href):

@@ -541,6 +541,8 @@ def discover_verified_leads(query: str = "small businesses needing web developme
     }
     hold_reason_counts = {"no_official_email": 0, "mx_missing": 0, "country_unverified": 0}
     for search_query in queries:
+        provider_name = "serpapi" if use_paid_search else "keyless"
+        print(f"[SEARCH QUERY] provider={provider_name} | query={search_query}")
         if len(results) >= limit or len(seen_domains) >= MAX_DOMAIN_CANDIDATES:
             break
         payload = {}
@@ -717,6 +719,145 @@ def discover_verified_leads(query: str = "small businesses needing web developme
         outcomes[key] = int(outcomes.get(key, 0) or 0) + int(value or 0)
     print("[LEAD HOLD REASONS] " + json.dumps(hold_reason_counts, sort_keys=True))
     return results[:limit]
+
+
+
+OVERPASS_ENDPOINTS = (
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+)
+_US_CITY_BBOX = {
+    "Houston, Texas": (29.55, -95.65, 30.15, -95.05),
+    "Seattle, Washington": (47.45, -122.45, 47.75, -122.20),
+    "Denver, Colorado": (39.60, -105.10, 39.85, -104.75),
+    "Fort Worth, Texas": (32.55, -97.55, 32.95, -97.05),
+    "Columbus, Ohio": (39.85, -83.15, 40.15, -82.75),
+    "San Diego, California": (32.60, -117.30, 32.95, -116.95),
+    "San Jose, California": (37.20, -121.95, 37.45, -121.70),
+    "Nashville, Tennessee": (36.00, -87.00, 36.30, -86.60),
+    "El Paso, Texas": (31.65, -106.60, 31.95, -106.25),
+    "Washington, District of Columbia": (38.80, -77.15, 39.00, -76.90),
+    "Boston, Massachusetts": (42.20, -71.20, 42.45, -70.95),
+    "Portland, Oregon": (45.40, -122.85, 45.65, -122.50),
+    "Las Vegas, Nevada": (36.00, -115.35, 36.30, -114.95),
+}
+
+def _overpass_query_for_bbox(bbox):
+    south, west, north, east = bbox
+    box = f"{south},{west},{north},{east}"
+    filters = []
+    for key, values in (("amenity", "dentist|doctors|clinic"),
+                        ("office", "accountant|lawyer|tax_advisor"),
+                        ("craft", "roofer|hvac|plumber|electrician")):
+        for element in ("node", "way"):
+            for website_key in ("website", "contact:website"):
+                filters.append(f'{element}["{key}"~"^({values})$"]["{website_key}"]({box});')
+    return "[out:json][timeout:25];(" + "".join(filters) + ");out center tags;"
+
+def _overpass_elements(payload):
+    if not isinstance(payload, dict) or not isinstance(payload.get("elements"), list):
+        return []
+    found = []
+    for element in payload["elements"]:
+        if not isinstance(element, dict):
+            continue
+        tags = element.get("tags") if isinstance(element.get("tags"), dict) else {}
+        website = str(tags.get("website") or tags.get("contact:website") or "").strip()
+        name = str(tags.get("name") or "").strip()
+        if website and name:
+            found.append((element, tags, website, name))
+    return found
+
+def _discover_overpass_website_leads(city, category, limit):
+    bbox = _US_CITY_BBOX.get(city)
+    if not bbox:
+        return []
+    query = _overpass_query_for_bbox(bbox)
+    payload = None
+    for endpoint in OVERPASS_ENDPOINTS:
+        try:
+            request = urllib.request.Request(endpoint, data=urllib.parse.urlencode({"data": query}).encode("utf-8"), method="POST",
+                headers={"User-Agent": "UmmehibaLeadResearch/1.0 (+https://ummehiba290-dev.github.io/portfolio/)",
+                         "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"})
+            with safe_urlopen(request, timeout=35) as response:
+                status = getattr(response, "status", 200)
+                body = response.read(4_000_000).decode("utf-8", errors="replace")
+            if status in (202, 403, 429) or status >= 500:
+                continue
+            candidate = json.loads(body)
+            if isinstance(candidate, dict) and isinstance(candidate.get("elements"), list):
+                payload = candidate
+                break
+        except Exception as exc:
+            print(f"[OVERPASS] Mirror failed ({type(exc).__name__}); rotating.")
+    if payload is None:
+        print("[OVERPASS] All mirrors unavailable; retaining Nominatim fallback.")
+        return []
+    leads, domains, emails = [], set(), set()
+    for element, tags, website, name in _overpass_elements(payload):
+        if len(leads) >= limit:
+            break
+        domain = extract_actual_domain(website)
+        if not domain or domain in domains or domain in _CYCLE_CRAWLED_DOMAINS or _is_excluded_directory_result(domain, name, ""):
+            continue
+        base_url = website if website.startswith(("http://", "https://")) else "https://" + website
+        if urllib.parse.urlsplit(base_url).scheme not in ("http", "https"):
+            continue
+        domains.add(domain)
+        _CYCLE_CRAWLED_DOMAINS.add(domain)
+        street = " ".join(x for x in (str(tags.get("addr:housenumber") or ""), str(tags.get("addr:street") or "")) if x)
+        locality = str(tags.get("addr:city") or tags.get("addr:town") or city.split(",")[0]).strip()
+        state = str(tags.get("addr:state") or city.split(",")[-1]).strip()
+        postcode = str(tags.get("addr:postcode") or "").strip()
+        osm_postal = bool(street and re.fullmatch(r"\d{5}(?:-\d{4})?", postcode))
+        osm_address = ", ".join(x for x in (street, locality, state, postcode, "United States") if x)
+        try:
+            page = html.unescape(_fetch_text(base_url, timeout=7))
+        except Exception:
+            page = ""
+        page_fields = _first_party_us_postal_fields(page)
+        postal_text = ", ".join(x for x in (
+            page_fields.get("address") or street, page_fields.get("city") or locality,
+            page_fields.get("state") or state, page_fields.get("postcode") or postcode
+        ) if x)
+        page_postal = bool(page_fields.get("address") and page_fields.get("postcode"))
+        postal = verify_us_secondary_evidence(domain, page, postal_text, f"{locality}, {state} {category}") if (page_postal or osm_postal) else {"country_verified": False}
+        if not postal.get("country_verified"):
+            print(f"[OVERPASS] Holding {domain}: US postal evidence not verified.")
+            continue
+        for source in crawl_domain_contacts(base_url):
+            email = str(source.get("email") or "").strip().lower()
+            if not email or email in emails or not is_business_email_for_domain(email, domain):
+                continue
+            if not is_valid_email_and_mx(email, check_dns=True):
+                continue
+            source_postal = bool(source.get("address") and source.get("postcode"))
+            if source_postal:
+                contact_address = ", ".join(str(source.get(k) or "") for k in ("address", "city", "state", "postcode"))
+                postal = verify_us_secondary_evidence(domain, "", contact_address, f"{locality}, {state} {category}")
+            if not postal.get("country_verified"):
+                continue
+            emails.add(email)
+            leads.append({
+                "business_name": name[:120], "domain": domain, "email": email,
+                "source_url": base_url, "email_source_url": source.get("source_url", base_url),
+                "email_source_type": source.get("source_type", "public_website"),
+                "public_contact_page_evidence": source.get("source_type") == "public_contact_page",
+                "email_mx_verified": True, "email_verification_method": "syntax_and_dns_mx",
+                "mailbox_existence_confirmed": False, "country": "US", "country_code": "US",
+                "country_name": "United States", "country_verified": True,
+                "country_source": postal.get("country_source", "verified_us_postal_address"),
+                "public_business_address": postal_text[:500], "public_business_address_source_url": base_url,
+                "subscriber_type": "corporate",
+                "contact_source_evidence": "PUBLIC_WEBSITE_CONTACT" if source.get("source_type") == "public_contact_page" else "PUBLIC_WEBSITE",
+                "discovery_source": "openstreetmap_overpass_website_tag",
+                "is_verified_b2b": source.get("source_type") == "public_contact_page",
+                "status": "VERIFIED_READY", "candidate_outcome": "VERIFIED_READY",
+            })
+            break
+    print(f"[OVERPASS] {city} {category}: {len(leads)} candidates passed DNS MX and US postal gates.")
+    return leads[:limit]
 
 
 def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
@@ -935,6 +1076,10 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
         limit, run_number = 10, 0
     code, country_name, city, osm_tag, category = markets[run_number % len(markets)]
     query = f"{category}, {city}, {country_name}"
+    print(f"[SEARCH QUERY] provider=overpass | query={query}")
+    overpass_leads = _discover_overpass_website_leads(city, category, limit)
+    if overpass_leads:
+        return overpass_leads[:limit]
     print(f"[NOMINATIM] Rotating US POI pair {run_number % len(markets) + 1}/{len(markets)}: {city} | {osm_tag}")
     params = urllib.parse.urlencode({
         "q": query, "countrycodes": code.lower(), "format": "jsonv2",
