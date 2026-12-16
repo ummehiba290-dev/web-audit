@@ -40,6 +40,22 @@ class TestOverpassCrmEvidenceNormalization(unittest.TestCase):
         self.assertFalse(ai_os._is_verified_ready_discovery_candidate(no_postal, set()))
         self.assertFalse(ai_os._is_verified_ready_discovery_candidate(no_mx, set()))
 
+
+    def test_dispatch_eligibility_requires_postal_mx_and_compliance(self):
+        from unittest.mock import patch
+        valid = {
+            "email": "office@houstondental.example",
+            "country_code": "US",
+            "country_verified": True,
+            "postal_verified": True,
+            "email_mx_verified": True,
+        }
+        with patch.object(ai_os, "check_outreach_compliance", return_value=(True, "ok")):
+            self.assertTrue(ai_os.is_dispatch_ready_us_discovery_candidate(valid))
+            self.assertTrue(valid["mx_verified"])
+            missing_postal = dict(valid, postal_verified=False)
+            self.assertFalse(ai_os.is_dispatch_ready_us_discovery_candidate(missing_postal))
+
     def test_suppressed_email_never_promotes(self):
         candidate = {
             "email": "office@houstondental.example",
