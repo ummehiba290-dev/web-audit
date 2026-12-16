@@ -20,13 +20,13 @@ class TestConversionUpgradeAssets(unittest.TestCase):
         self.assertIn("User-agent: *", robots)
         self.assertIn("Allow: /", robots)
         self.assertIn("Sitemap: https://ummehiba290-dev.github.io/web-audit/sitemap.xml", robots)
-        self.assertNotRegex(robots, r"(?im)^\\s*Disallow:\\s*/\\s*$")
+        self.assertNotRegex(robots, r"(?im)^\s*Disallow:\s*/\s*$")
 
     def test_index_has_indexable_canonical_metadata_and_schema_graph(self):
         html = (ROOT / "index.html").read_text(encoding="utf-8")
-        self.assertRegex(html, r'<meta\\s+name="robots"\\s+content="index, follow')
+        self.assertRegex(html, r'<meta\s+name="robots"\s+content="index, follow')
         self.assertIn('<link rel="canonical" href="https://ummehiba290-dev.github.io/web-audit/">', html)
-        match = re.search(r'<script type="application/ld\\+json">(.*?)</script>', html, re.S)
+        match = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
         self.assertIsNotNone(match)
         graph = json.loads(match.group(1))
         types = {item["@type"] for item in graph["@graph"]}
@@ -39,7 +39,7 @@ class TestConversionUpgradeAssets(unittest.TestCase):
         self.assertIn("Dental clinic", html)
         self.assertIn("Law firm", html)
         self.assertIn("Plumbing company", html)
-        self.assertNotRegex(html, r"(?i)whats\\s*app|wa\\.me|tel:")
+        self.assertNotRegex(html, r"(?i)whats\s*app|wa\.me|tel:")
 
     def test_followup_copy_uses_requested_subjects_and_persists_crm_flags(self):
         source = (ROOT / "ai_os.py").read_text(encoding="utf-8")
