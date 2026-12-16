@@ -363,6 +363,128 @@ def _is_verified_ready_discovery_candidate(candidate: dict, suppressed: Optional
     )
 
 
+
+def _qualify_discovered_candidates_for_crm(
+    prospect_pool: list,
+    discovered: list,
+    previously_held_records: list,
+    suppressed: Optional[set] = None,
+) -> dict:
+    """Ingest and qualify same-cycle discoveries into the encrypted CRM queue."""
+    suppressed = {str(value).strip().lower() for value in (suppressed or set())}
+    discovered_keys = {
+        (str(item.get("email", "")).strip().lower(), str(item.get("domain", "")).strip().lower())
+        for item in (discovered or []) if isinstance(item, dict)
+    }
+    held_keys = {
+        (str(item.get("email", "")).strip().lower(), str(item.get("domain", "")).strip().lower())
+        for item in (previously_held_records or []) if isinstance(item, dict)
+    }
+    newly_qualified = set()
+    previously_held_transitioned = set()
+    remained_held = set()
+    qualification_reasons = {}
+
+    for candidate in prospect_pool or []:
+        if not isinstance(candidate, dict):
+            continue
+        email_addr = str(candidate.get("email", "")).strip().lower()
+        domain = str(candidate.get("domain", "")).strip().lower()
+        key = (email_addr, domain)
+        if not email_addr or not domain or (key not in discovered_keys and key not in held_keys):
+            continue
+
+        _normalize_candidate_evidence(candidate)
+        evidence_passed = _is_verified_ready_discovery_candidate(candidate, suppressed)
+        compliant, compliance_reason = check_outreach_compliance(candidate) if evidence_passed else (
+            False, "CRM evidence gate failed: verified US postal, DNS MX, source, or business email evidence missing"
+        )
+        checked_at = datetime.now(timezone.utc).isoformat()
+        candidate["crm_qualification_checked_at"] = checked_at
+        candidate["crm_qualification_compliance_passed"] = bool(compliant)
+        candidate["crm_qualification_reason"] = compliance_reason
+        candidate["is_eligible"] = bool(compliant)
+
+        if evidence_passed and compliant:
+            candidate.update({
+                "status": "VERIFIED_READY",
+                "crm_qualification_status": "VERIFIED_READY",
+                "crm_qualification_cycle": checked_at,
+                "outreach_ready": False,
+                "outreach_readiness_reason": "CRM evidence and compliance qualification passed; dispatch authorization remains separate",
+            })
+            if key in discovered_keys:
+                newly_qualified.add(key)
+            elif key in held_keys:
+                previously_held_transitioned.add(key)
+        else:
+            candidate.update({
+                "status": "HELD_COMPLIANCE",
+                "crm_qualification_status": "HELD",
+                "outreach_ready": False,
+                "outreach_readiness_reason": compliance_reason,
+                "held_at": checked_at,
+            })
+            qualification_reasons[compliance_reason] = qualification_reasons.get(compliance_reason, 0) + 1
+            remained_held.add(key)
+
+    return {
+        "newly_qualified_ready": len(newly_qualified),
+        "previously_held_transitioned_to_ready": len(previously_held_transitioned),
+        "total_cycle_verified_ready": len(newly_qualified | previously_held_transitioned),
+        "remained_held": len(remained_held),
+        "qualification_reasons": qualification_reasons,
+        "newly_qualified_keys": newly_qualified,
+        "previously_held_transitioned_keys": previously_held_transitioned,
+    }
+
+
+def _finalize_crm_funnel(funnel: dict, crm_state: dict, cycle_qualification: dict) -> dict:
+    """Bind the discovery funnel exclusively to CRM qualification outcomes."""
+    cycle_id = str(cycle_qualification.get("cycle_id") or "")
+    qualified_keys = set(cycle_qualification.get("newly_qualified_keys", set())) | set(
+        cycle_qualification.get("previously_held_transitioned_keys", set())
+    )
+    crm_records = [
+        item for item in (
+            list(crm_state.get("leads", [])) + list(crm_state.get("prospect_pool", []))
+        ) if isinstance(item, dict)
+    ]
+    by_key = {
+        (str(item.get("email", "")).strip().lower(), str(item.get("domain", "")).strip().lower()): item
+        for item in crm_records
+    }
+    persisted_cycle_keys = {
+        key for key in qualified_keys
+        if key in by_key
+        and by_key[key].get("crm_qualification_status") == "VERIFIED_READY"
+    }
+    total_cycle_verified_ready = len(persisted_cycle_keys)
+    funnel["verified_ready"] = total_cycle_verified_ready
+    outcomes = funnel.setdefault("outcomes", {})
+    outcomes["VERIFIED_READY"] = total_cycle_verified_ready
+    total_ready_in_crm = sum(
+        1 for item in by_key.values()
+        if item.get("crm_qualification_status") == "VERIFIED_READY"
+    )
+    final_summary = {
+        "newly_qualified_ready": len(
+            set(cycle_qualification.get("newly_qualified_keys", set())) & persisted_cycle_keys
+        ),
+        "previously_held_transitioned_to_ready": len(
+            set(cycle_qualification.get("previously_held_transitioned_keys", set())) & persisted_cycle_keys
+        ),
+        "total_cycle_verified_ready": total_cycle_verified_ready,
+        "remained_held": int(cycle_qualification.get("remained_held", 0) or 0),
+        "total_ready_in_crm": total_ready_in_crm,
+    }
+    assert funnel["verified_ready"] == final_summary["total_cycle_verified_ready"], (
+        "Hunter funnel VERIFIED_READY count diverged from post-ingestion CRM qualification"
+    )
+    print("[CRM FINAL STATE SUMMARY] " + json.dumps(final_summary, sort_keys=True))
+    return final_summary
+
+
 def merge_discovered_prospects(
     prospect_pool: list,
     discovered: list,
@@ -843,8 +965,8 @@ def run_agency_cycle() -> Dict[str, Any]:
             supervisor_events.append(f"Hunter discovery stopped safely ({type(exc).__name__}).")
             leads_discovered = []
     funnel = LAST_CANDIDATE_FUNNEL
-    # Add every newly discovered contact to the encrypted pending queue once.
-    # The queue survives AUDIT_ONLY runs and can be reconsidered after approval.
+    # Ingest fresh discoveries first, then run the final CRM evidence + compliance gate
+    # in this same cycle. Discovery helpers never author the final READY counter.
     archived_keys = {
         (str(x.get("email", "")).strip().lower(), str(x.get("domain", "")).strip().lower())
         for x in crm_state.get("archived_unqualified", []) if isinstance(x, dict)
@@ -856,46 +978,14 @@ def run_agency_cycle() -> Dict[str, Any]:
     prospect_pool = merge_discovered_prospects(
         prospect_pool, leads_discovered, existing_emails, existing_domains, suppressed
     )
-    # Preserve the discovery qualification as a CRM queue state. This is not
-    # dispatch permission: compliance, website, Guardian, and AUDIT_MODE gates
-    # remain downstream and independent.
-    qualified_discovery_keys = set()
-    for _candidate in prospect_pool:
-        if not isinstance(_candidate, dict):
-            continue
-        if _is_verified_ready_discovery_candidate(_candidate, suppressed):
-            _candidate["status"] = "VERIFIED_READY"
-            _candidate["outreach_ready"] = False
-            _candidate["outreach_readiness_reason"] = "Discovery gates passed; dispatch authorization remains separate"
-            qualified_discovery_keys.add((
-                str(_candidate.get("email", "")).strip().lower(),
-                str(_candidate.get("domain", "")).strip().lower(),
-            ))
-    # Count only this cycle's discoveries after their final CRM qualification.
-    newly_verified = sum(
-        1 for _candidate in leads_discovered
-        if isinstance(_candidate, dict)
-        and (
-            str(_candidate.get("email", "")).strip().lower(),
-            str(_candidate.get("domain", "")).strip().lower(),
-        ) in qualified_discovery_keys
-        and _is_verified_ready_discovery_candidate(_candidate, suppressed)
+    cycle_qualification = _qualify_discovered_candidates_for_crm(
+        prospect_pool, leads_discovered, previously_held_records, suppressed
     )
-    funnel["verified_ready"] = int(funnel.get("verified_ready", 0) or 0) + newly_verified
-    outcomes = funnel.setdefault("outcomes", {})
-    outcomes["VERIFIED_READY"] = newly_verified
-    print("[HUNTER FUNNEL SUMMARY]")
-    print("| Searched | Domains Crawled | Emails Found | MX Passed | Country Verified | Duplicates | VERIFIED_READY |")
-    print("|---:|---:|---:|---:|---:|---:|---:|")
-    print("| {searched} | {domains_crawled} | {emails_found} | {mx_passed} | {country_verified} | {duplicates} | {verified_ready} |".format(
-        searched=int(funnel.get("searched", 0) or 0),
-        domains_crawled=int(funnel.get("domains_crawled", 0) or 0),
-        emails_found=int(funnel.get("emails_found", 0) or 0),
-        mx_passed=int(funnel.get("mx_passed", 0) or 0),
-        country_verified=int(funnel.get("country_verified", 0) or 0),
-        duplicates=int(funnel.get("duplicates", 0) or 0),
-        verified_ready=int(funnel.get("verified_ready", 0) or 0),
-    ))
+    cycle_qualification["cycle_id"] = cycle_started_at
+    crm_state["prospect_pool"] = prospect_pool
+    print("[CRM INGESTION] Same-cycle discovery candidates evaluated: "
+          f"{len({(str(x.get('email', '')).strip().lower(), str(x.get('domain', '')).strip().lower()) for x in leads_discovered if isinstance(x, dict)})}.")
+
     prospect_pool, queue_repair = sanitize_pending_queue(prospect_pool)
     crm_state["prospect_pool"] = prospect_pool
     if queue_repair["duplicates_merged"] or queue_repair["malformed"]:
@@ -1162,19 +1252,28 @@ def run_agency_cycle() -> Dict[str, Any]:
         for lead in leads
         if lead.get("pitched_at") and str(lead.get("pitched_at", "")) >= cycle_started_at
     ]
-    transition_counts = {"previously_held_total": len(previously_held_records), "transitioned_to_ready": 0, "remained_held": 0, "excluded_or_suppressed": 0}
-    for _record in previously_held_records:
-        _status = str(_record.get("status", "")).upper()
-        _email = str(_record.get("email", "")).strip().lower()
-        if _email in suppressed or _status in {"SUPPRESSED", "ARCHIVED_UNQUALIFIED", "PITCHED", "SEND_FAILED"}:
-            transition_counts["excluded_or_suppressed"] += 1
-        elif _status == "READY_FOR_DISPATCH" and _record.get("outreach_ready") is True and _record.get("guardian_draft_validated") is True:
-            transition_counts["transitioned_to_ready"] += 1
-        elif _status in {"HELD", "LEAD_HELD", "HELD_COMPLIANCE"}:
-            transition_counts["remained_held"] += 1
-        else:
-            transition_counts["excluded_or_suppressed"] += 1
+    final_crm_summary = _finalize_crm_funnel(funnel, crm_state, cycle_qualification)
+    transition_counts = {
+        "previously_held_total": len(previously_held_records),
+        "transitioned_to_ready": final_crm_summary["previously_held_transitioned_to_ready"],
+        "newly_qualified_ready": final_crm_summary["newly_qualified_ready"],
+        "remained_held": final_crm_summary["remained_held"],
+        "excluded_or_suppressed": 0,
+    }
     _log_requalification_summary(transition_counts)
+
+    print("[HUNTER FUNNEL SUMMARY]")
+    print("| Searched | Domains Crawled | Emails Found | MX Passed | Country Verified | Duplicates | VERIFIED_READY |")
+    print("|---:|---:|---:|---:|---:|---:|---:|")
+    print("| {searched} | {domains_crawled} | {emails_found} | {mx_passed} | {country_verified} | {duplicates} | {verified_ready} |".format(
+        searched=int(funnel.get("searched", 0) or 0),
+        domains_crawled=int(funnel.get("domains_crawled", 0) or 0),
+        emails_found=int(funnel.get("emails_found", 0) or 0),
+        mx_passed=int(funnel.get("mx_passed", 0) or 0),
+        country_verified=int(funnel.get("country_verified", 0) or 0),
+        duplicates=int(funnel.get("duplicates", 0) or 0),
+        verified_ready=int(funnel.get("verified_ready", 0) or 0),
+    ))
 
     cycle_details = {
         "recent_outreach": sent_this_cycle,
