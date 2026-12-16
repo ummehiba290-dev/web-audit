@@ -62,7 +62,7 @@ class DiscoveryHardeningTests(unittest.TestCase):
         self.assertEqual(len(leads), 1)
         self.assertTrue(leads[0]["email_mx_verified"])
         self.assertEqual(leads[0]["discovery_source"], "openstreetmap_nominatim_search_api")
-        request = mocked_open.call_args.args[0]
+        request = mocked_open.call_args_list[0].args[0]
         params = parse_qs(urlparse(request.full_url).query)
         self.assertEqual(params["countrycodes"], ["us"])
         self.assertEqual(request.get_header("User-agent").split()[0], "UmmehibaLeadResearch/1.0")
