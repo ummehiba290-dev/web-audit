@@ -243,6 +243,36 @@ class TestScraperResilience(unittest.TestCase):
         scraper.LAST_CANDIDATE_FUNNEL.clear()
 
 
+
+    def test_overpass_crawls_before_contact_page_postal_qualification(self):
+        import json
+        class Response:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size=-1):
+                return json.dumps({"elements": [{
+                    "type": "node", "id": 88002,
+                    "tags": {"name": "Houston Roofer", "craft": "roofer",
+                             "website": "https://houstonroofer.test"}
+                }]}).encode()
+        contacts = [{
+            "email": "office@houstonroofer.test",
+            "source_url": "https://houstonroofer.test/contact",
+            "source_type": "public_contact_page",
+            "address": "44 Oak St", "city": "Houston", "state": "TX", "postcode": "77002"
+        }]
+        with patch.object(scraper, "safe_urlopen", return_value=Response()), \
+             patch.object(scraper, "_fetch_text", return_value="<html>Roofing company</html>"), \
+             patch.object(scraper, "crawl_domain_contacts", return_value=contacts) as crawl, \
+             patch.object(scraper, "is_valid_email_and_mx", return_value=True), \
+             patch.object(scraper, "verify_us_secondary_evidence", return_value={
+                 "country_verified": True, "country_source": "verified_us_postal_address"
+             }):
+            leads = scraper._discover_overpass_website_leads("Houston, Texas", "roofer", 1)
+        crawl.assert_called_once_with("https://houstonroofer.test")
+        self.assertEqual(leads[0]["status"], "VERIFIED_READY")
+
 if __name__ == "__main__":
     unittest.main()
 
