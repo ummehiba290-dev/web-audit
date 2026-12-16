@@ -38,6 +38,7 @@ class DiscoveryHardeningTests(unittest.TestCase):
         self.assertFalse(is_dispatch_ready_us_discovery_candidate(candidate))
         candidate["country_code"] = "US"
         candidate["email_mx_verified"] = False
+        candidate["mx_verified"] = False
         self.assertFalse(is_dispatch_ready_us_discovery_candidate(candidate))
 
     def test_directory_aggregators_are_permanently_excluded(self):
