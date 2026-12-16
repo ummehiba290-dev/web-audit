@@ -140,5 +140,40 @@ class TestScraperResilience(unittest.TestCase):
         scraper.LAST_CANDIDATE_FUNNEL.clear()
 
 
+    @patch.dict("os.environ", {"GITHUB_RUN_NUMBER": "0"})
+    @patch.object(scraper, "is_valid_email_and_mx", return_value=True)
+    @patch.object(scraper, "crawl_domain_contacts", return_value=[
+        {"email": "office@dcdentalclinic.com", "source_url": "https://dcdentalclinic.com/contact",
+         "source_type": "public_contact_page"}
+    ])
+    @patch.object(scraper, "_fetch_text", return_value="<html>Dental clinic</html>")
+    @patch.object(scraper, "_country_and_subscriber_type_from_site", return_value=("US", "corporate"))
+    @patch.object(scraper, "safe_urlopen")
+    def test_osm_direct_website_tag_enters_us_verified_crawler_candidate(
+        self, mocked_open, _site_type, _page, mocked_contacts, _mx
+    ):
+        class OSMResponse:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size=-1):
+                import json
+                return json.dumps([{
+                    "name": "DC Dental Clinic",
+                    "address": {"city": "Houston", "state": "Texas",
+                                "postcode": "77002", "country_code": "us"},
+                    "extratags": {"website": "https://dcdentalclinic.com"},
+                    "osm_type": "node", "osm_id": 12345
+                }]).encode()
+        mocked_open.return_value = OSMResponse()
+        leads = scraper.discover_osm_b2b_leads(limit=2)
+        self.assertEqual(len(leads), 1)
+        self.assertEqual(leads[0]["domain"], "dcdentalclinic.com")
+        self.assertTrue(leads[0]["country_verified"])
+        self.assertEqual(leads[0]["country_code"], "US")
+        self.assertEqual(leads[0]["country_source"], "openstreetmap_nominatim_poi_address")
+        mocked_contacts.assert_called_once_with("https://dcdentalclinic.com")
+
+
 if __name__ == "__main__":
     unittest.main()
