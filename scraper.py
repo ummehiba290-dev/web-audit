@@ -689,6 +689,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                     "country_code": country_evidence["country"],
                     "country_name": country_evidence["country_name"],
                     "country_verified": country_evidence["country_verified"],
+                    "postal_verified": bool(country_evidence["country_verified"]),
                     "country_source": country_evidence["country_source"],
                     "country_tld_hint": country_evidence["country_tld_hint"],
                     "country_tld_hint_only": country_evidence["country_tld_hint_only"],
@@ -819,6 +820,13 @@ def _discover_overpass_website_leads(city, category, limit):
         # Crawl first so postal evidence on /contact and /about pages is available
         # before the qualification gate; city/state hints alone never qualify a lead.
         contacts = crawl_domain_contacts(base_url)
+        funnel = LAST_CANDIDATE_FUNNEL
+        for key in ("searched", "domains_crawled", "emails_found", "mx_passed",
+                    "country_verified", "duplicates", "verified_ready"):
+            funnel[key] = int(funnel.get(key, 0) or 0)
+        funnel.setdefault("outcomes", {})
+        funnel["searched"] += 1
+        funnel["domains_crawled"] += 1
         page_fields = _first_party_us_postal_fields(page)
         contact_postal = next((item for item in contacts
                                if item.get("address") and item.get("city")
@@ -836,13 +844,18 @@ def _discover_overpass_website_leads(city, category, limit):
         ) if (page_postal or contact_postal_complete or osm_postal) else {"country_verified": False}
         if not postal.get("country_verified"):
             print(f"[OVERPASS] Holding {domain}: US postal evidence not verified.")
+            funnel["outcomes"]["COUNTRY_HELD"] = int(funnel["outcomes"].get("COUNTRY_HELD", 0) or 0) + 1
             continue
+        funnel["country_verified"] += 1
         for source in contacts:
             email = str(source.get("email") or "").strip().lower()
             if not email or email in emails or not is_business_email_for_domain(email, domain):
                 continue
+            funnel["emails_found"] += 1
             if not is_valid_email_and_mx(email, check_dns=True):
+                funnel["outcomes"]["MX_FAIL"] = int(funnel["outcomes"].get("MX_FAIL", 0) or 0) + 1
                 continue
+            funnel["mx_passed"] += 1
             if not postal.get("country_verified"):
                 continue
             emails.add(email)
@@ -851,9 +864,9 @@ def _discover_overpass_website_leads(city, category, limit):
                 "source_url": base_url, "email_source_url": source.get("source_url", base_url),
                 "email_source_type": source.get("source_type", "public_website"),
                 "public_contact_page_evidence": source.get("source_type") == "public_contact_page",
-                "email_mx_verified": True, "email_verification_method": "syntax_and_dns_mx",
-                "mailbox_existence_confirmed": False, "country": "US", "country_code": "US",
-                "country_name": "United States", "country_verified": True,
+                "mx_verified": True, "email_mx_verified": True, "email_verification_method": "syntax_and_dns_mx",
+                "mailbox_existence_confirmed": False, "country": "US", "country_code": "us",
+                "country_name": "United States", "country_verified": True, "postal_verified": True,
                 "country_source": postal.get("country_source", "verified_us_postal_address"),
                 "public_business_address": postal_text[:500], "public_business_address_source_url": base_url,
                 "subscriber_type": "corporate",
@@ -862,6 +875,10 @@ def _discover_overpass_website_leads(city, category, limit):
                 "is_verified_b2b": source.get("source_type") == "public_contact_page",
                 "status": "VERIFIED_READY", "candidate_outcome": "VERIFIED_READY",
             })
+            funnel["verified_ready"] += 1
+            outcomes = funnel.setdefault("outcomes", {})
+            outcomes["VERIFIED_READY"] = int(outcomes.get("VERIFIED_READY", 0) or 0) + 1
+            print(f"[OVERPASS CANDIDATE] {domain} | MX_PASS | POSTAL_PASS | VERIFIED_READY")
             break
     print(f"[OVERPASS] {city} {category}: {len(leads)} candidates passed DNS MX and US postal gates.")
     return leads[:limit]
