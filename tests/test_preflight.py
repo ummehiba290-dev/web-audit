@@ -126,6 +126,7 @@ class TestProductionPreflight(unittest.TestCase):
         "GMAIL_APP_PASSWORD":"test",
         "BUSINESS_POSTAL_ADDRESS_VERIFIED":"true",
         "OUTREACH_APPROVED_COUNTRIES":"US",
+        "DISCORD_BOSS_WEBHOOK":"https://discord.com/api/webhooks/123/test-token",
     })
     def test_full_no_send_preflight_passes_and_reads_nine_ready_crm_records(
         self, crypto_cls, commander_cls, generate, discord
