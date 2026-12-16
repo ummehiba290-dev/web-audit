@@ -169,7 +169,7 @@ class TestCountryVerification(unittest.TestCase):
         page = "<footer>1200 Main Street, Houston, Texas 77002 — Call +1 (713) 555-0123</footer>"
         result = cv.verify_us_secondary_evidence("example.com", page, discovery_context="Houston, Texas dentist")
         self.assertTrue(result["country_verified"])
-        self.assertIn("city_state_zip_target", result["country_source"])
+        self.assertEqual(result["country_source"], "official_site_city_state_zip")
 
     def test_us_state_zip_abbreviations_verify_across_multiple_states(self):
         samples = [
