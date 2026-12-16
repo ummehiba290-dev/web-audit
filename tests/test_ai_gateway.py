@@ -49,7 +49,6 @@ class TestGeminiGatewayRecovery(unittest.TestCase):
         self.assertEqual(json.loads(result)["subject"],"Backup")
         self.assertEqual(mocked.call_count,2)
 
-if __name__ == "__main__": unittest.main()
 
     @patch.dict(os.environ, {"GEMINI_API_KEY":"test-key","GEMINI_MODEL":"gemini-2.5-flash","GEMINI_FALLBACK_MODELS":"gemini-2.0-flash"})
     @patch("ai_gateway.urllib.request.urlopen")
@@ -72,3 +71,5 @@ if __name__ == "__main__": unittest.main()
         self.assertEqual(json.loads(result)["subject"],"Backup")
         self.assertEqual(mocked.call_count,2)
         sleep.assert_not_called()
+
+if __name__ == "__main__": unittest.main()
