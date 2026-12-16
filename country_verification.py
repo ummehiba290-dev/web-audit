@@ -247,7 +247,7 @@ def verify_us_secondary_evidence(domain: str, official_page: str,
     state_codes = "|".join(sorted(states.values()))
     address_text = " ".join((page, str(public_address or "")))
     city_state_zip = re.compile(
-        rf"\b\d{1,6}\s+[A-Za-z0-9.'# -]{2,80},\s*[A-Za-z .'-]{2,48},\s*(?:{state_names}|{state_codes})\s+\d{5}(?:-\d{4})?\b",
+        rf"\b\d{{1,6}}\s+[A-Za-z0-9.'# -]{{2,80}},\s*[A-Za-z .'-]{{2,48}},\s*(?:{state_names}|{state_codes})\s+\d{{5}}(?:-\d{{4}})?\b",
         re.I,
     )
     if city_state_zip.search(address_text):
