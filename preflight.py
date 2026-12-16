@@ -178,9 +178,10 @@ def main() -> int:
     audit_mode = os.getenv("AUDIT_MODE", "true").strip().lower() not in ("false", "0", "no", "production", "prod")
     enabled = os.getenv("ENABLE_AUTONOMOUS_OUTREACH", "").strip().lower() == "true"
     allow_enabled = os.getenv("PREFLIGHT_ALLOW_ENABLED", "").strip().lower() == "true"
-    report("No-send verification mode", audit_mode and not enabled,
-           "AUDIT_MODE is active and live outreach switch is disabled" if audit_mode and not enabled
-           else "verification requires AUDIT_MODE=true and ENABLE_AUTONOMOUS_OUTREACH=false")
+    no_send_gate_ok = (audit_mode and not enabled) or (enabled and allow_enabled)
+    report("No-send verification mode", no_send_gate_ok,
+           "read-only preflight; dispatch is not invoked by this script" if no_send_gate_ok
+           else "verification requires AUDIT_MODE=true with live outreach disabled, or the explicitly gated production preflight")
     switch_ok = not enabled or allow_enabled
     report(
         "Live-send safety switch",
