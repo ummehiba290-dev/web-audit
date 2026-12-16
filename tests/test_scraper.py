@@ -97,6 +97,7 @@ class TestScraperResilience(unittest.TestCase):
         ddg = "https://duckduckgo.com/l/?uddg=" + quote(target, safe="")
         self.assertEqual(scraper.extract_actual_domain(bing), "exampledentist.com")
         self.assertEqual(scraper.extract_actual_domain(ddg), "exampledentist.com")
+        self.assertEqual(scraper.extract_actual_domain("/l/?uddg=" + quote(target, safe="")), "exampledentist.com")
 
     def test_search_redirects_filter_platform_domains(self):
         self.assertFalse(scraper.is_local_smb_result("yelp.com", "Houston dentist", "local dentist"))

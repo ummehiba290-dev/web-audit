@@ -127,9 +127,15 @@ def unwrap_search_result_url(url_or_redirect: str, _depth: int = 0) -> str:
     try:
         parsed = urllib.parse.urlparse(raw)
         if not parsed.scheme and not parsed.netloc:
-            # Search parsers sometimes return protocol-relative or relative hrefs.
+            # Search parsers sometimes return protocol-relative or engine-relative hrefs.
             if raw.startswith("//"):
                 raw = "https:" + raw
+            elif raw.startswith("/l/"):
+                raw = "https://duckduckgo.com" + raw
+            elif raw.startswith(("/ck/a", "/aclick")):
+                raw = "https://www.bing.com" + raw
+            elif raw.startswith("/url"):
+                raw = "https://www.google.com" + raw
             elif raw.startswith("/"):
                 return ""
             else:
