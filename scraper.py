@@ -541,6 +541,8 @@ def discover_verified_leads(query: str = "small businesses needing web developme
     }
     hold_reason_counts = {"no_official_email": 0, "mx_missing": 0, "country_unverified": 0}
     for search_query in queries:
+        provider_name = "serpapi" if use_paid_search else "keyless"
+        print(f"[SEARCH QUERY] provider={provider_name} | query={search_query}")
         if len(results) >= limit or len(seen_domains) >= MAX_DOMAIN_CANDIDATES:
             break
         payload = {}
