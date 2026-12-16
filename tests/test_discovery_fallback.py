@@ -69,7 +69,7 @@ class ParserRegressionTests(unittest.TestCase):
         from discovery_fallback import _Parser
         encoded = "a1" + base64.urlsafe_b64encode(b"https://example.com/page").decode().rstrip("=")
         parser = _Parser("bing")
-        parser.feed(f'<h2><a href="https://www.bing.com/ck/a?u={encoded}">Example</a></h2>')
+        parser.feed(f'<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?u={encoded}">Example</a></h2></li>')
         self.assertEqual(parser.results[0]["link"], "https://example.com/page")
 
     def test_provider_rotation_skips_http_202_challenge(self):
