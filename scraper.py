@@ -1217,10 +1217,16 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
                 "source_url": base_url, "email_source_url": source["source_url"],
                 "email_source_type": source["source_type"],
                 "public_contact_page_evidence": source["source_type"] == "public_contact_page",
-                "email_mx_verified": True, "email_verification_method": "syntax_and_dns_mx",
+                "mx_verified": True, "email_mx_verified": True,
+                "email_verification_method": "syntax_and_dns_mx",
                 "mailbox_existence_confirmed": False,
-                "country": code, "country_code": code, "country_name": country_name,
-                "country_verified": True, "country_source": country_source,
+                "country": code, "country_code": str(code).lower(), "country_name": country_name,
+                "country_verified": True,
+                "postal_verified": bool(
+                    secondary_country.get("postal_verified") is True
+                    or (osm_country_verified and road and re.fullmatch(r"\\d{5}(?:-\\d{4})?", str(addr.get("postcode") or "").strip()))
+                ),
+                "country_source": country_source,
                 "public_business_address": public_address[:500],
                 "public_business_address_source_url": (
                     "https://www.openstreetmap.org/" + str(place.get("osm_type", "node"))
