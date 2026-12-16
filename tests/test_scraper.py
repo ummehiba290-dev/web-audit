@@ -381,3 +381,54 @@ class TestOverpassWebsiteFirst(unittest.TestCase):
         ]})
         self.assertEqual(len(parsed), 1)
         self.assertEqual(parsed[0][2], "https://dental.test")
+
+
+class TestOverpassMirrorRotation(unittest.TestCase):
+    def setUp(self):
+        scraper._CYCLE_CRAWLED_DOMAINS.clear()
+
+    @patch.object(scraper, "safe_urlopen")
+    def test_overpass_rotates_immediately_after_502_and_504(self, mocked_open):
+        import json
+        from urllib.error import HTTPError
+
+        class Response:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size=-1):
+                return json.dumps({"elements": []}).encode()
+
+        mocked_open.side_effect = [
+            HTTPError(scraper.OVERPASS_ENDPOINTS[0], 502, "bad gateway", {}, None),
+            HTTPError(scraper.OVERPASS_ENDPOINTS[1], 504, "gateway timeout", {}, None),
+            Response(),
+        ]
+        self.assertEqual(
+            scraper._discover_overpass_website_leads("Houston, Texas", "dentist", 1),
+            [],
+        )
+        self.assertEqual(mocked_open.call_count, 3)
+        self.assertEqual(
+            [call.args[0].full_url for call in mocked_open.call_args_list],
+            list(scraper.OVERPASS_ENDPOINTS[:3]),
+        )
+        self.assertTrue(all(call.kwargs["timeout"] == 12 for call in mocked_open.call_args_list))
+
+    @patch.object(scraper, "safe_urlopen")
+    def test_overpass_timeout_rotates_to_next_mirror(self, mocked_open):
+        import json
+        class Response:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size=-1): return json.dumps({"elements": []}).encode()
+
+        mocked_open.side_effect = [TimeoutError("mirror timed out"), Response()]
+        self.assertEqual(
+            scraper._discover_overpass_website_leads("Houston, Texas", "dentist", 1),
+            [],
+        )
+        self.assertEqual(mocked_open.call_count, 2)
+        self.assertEqual(mocked_open.call_args_list[0].kwargs["timeout"], 12)
+        self.assertEqual(mocked_open.call_args_list[1].kwargs["timeout"], 12)
