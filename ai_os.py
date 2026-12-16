@@ -149,12 +149,15 @@ def _is_country_verification_failure(reason: str) -> bool:
 
 
 def is_dispatch_ready_us_discovery_candidate(candidate: dict) -> bool:
-    """Accept only MX-verified, country-verified US candidates passing outreach compliance."""
+    """Accept only DNS-MX and explicit US postal verified candidates passing compliance."""
+    if not isinstance(candidate, dict):
+        return False
+    _normalize_candidate_evidence(candidate)
     return (
-        isinstance(candidate, dict)
-        and str(candidate.get("country_code", candidate.get("country", ""))).upper() == "US"
+        candidate.get("country_code") == "us"
         and candidate.get("country_verified") is True
-        and candidate.get("email_mx_verified", candidate.get("mx_verified", False)) is True
+        and candidate.get("postal_verified") is True
+        and candidate.get("mx_verified") is True
         and check_outreach_compliance(candidate)[0]
     )
 
