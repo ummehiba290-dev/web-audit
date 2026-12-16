@@ -432,3 +432,33 @@ class TestOverpassMirrorRotation(unittest.TestCase):
         self.assertEqual(mocked_open.call_count, 2)
         self.assertEqual(mocked_open.call_args_list[0].kwargs["timeout"], 12)
         self.assertEqual(mocked_open.call_args_list[1].kwargs["timeout"], 12)
+
+
+class TestOverpassProductionRegressions(unittest.TestCase):
+    def test_overpass_timeout_and_tag_only_query_contract(self):
+        self.assertGreaterEqual(scraper.OVERPASS_TIMEOUT_SECONDS, 30)
+        query = scraper._overpass_query_for_bbox(scraper._US_CITY_BBOX['Las Vegas, Nevada'])
+        self.assertIn('[out:json][timeout:25];', query)
+        self.assertTrue(query.endswith('out tags center 40;'))
+        self.assertNotIn('out body', query)
+
+    def test_overpass_rotates_after_502_and_504_with_30_second_timeout(self):
+        import json
+        import urllib.error
+
+        class Response:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size=-1): return json.dumps({'elements': []}).encode()
+
+        failures = [
+            urllib.error.HTTPError(scraper.OVERPASS_ENDPOINTS[0], 502, 'bad gateway', {}, None),
+            urllib.error.HTTPError(scraper.OVERPASS_ENDPOINTS[1], 504, 'gateway timeout', {}, None),
+        ]
+        with patch.object(scraper, 'safe_urlopen', side_effect=failures + [Response()]) as mocked:
+            result = scraper._discover_overpass_website_leads('Las Vegas, Nevada', 'dentist', 1)
+        self.assertEqual(result, [])
+        self.assertEqual(mocked.call_count, 3)
+        self.assertTrue(all(call.kwargs.get('timeout') == 30 for call in mocked.call_args_list))
+        self.assertEqual([call.args[0].full_url for call in mocked.call_args_list], list(scraper.OVERPASS_ENDPOINTS[:3]))
