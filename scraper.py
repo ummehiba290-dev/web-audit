@@ -542,6 +542,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                 hold_reason_counts["country_unverified"] += 1
             email_sources = _email_sources_from_site(base_url)
             funnel["domains_crawled"] += 1
+            print(f"[HUNTER CANDIDATE] {domain} | CRAWLED")
             domain_sources = [
                 source for source in email_sources
                 if is_business_email_for_domain(source.get("email", ""), domain)
