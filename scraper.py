@@ -421,21 +421,27 @@ def refresh_us_prospect_evidence(lead: dict) -> dict:
             evidence.update(secondary)
             evidence["country_code"] = "US"
             evidence["country_tld_hint_only"] = False
-    if evidence.get("country_verified") and str(evidence.get("country", "")).upper() in {"US", "USA", "UNITED STATES"}:
+    us_postal_verified = bool(
+        evidence.get("country_verified")
+        and str(evidence.get("country", "")).upper() in {"US", "USA", "UNITED STATES"}
+        and public_address
+    )
+    if us_postal_verified:
         lead.update({
-            "country": "US", "country_code": "US", "country_name": "United States",
-            "country_verified": True, "country_source": evidence.get("country_source", ""),
+            "country": "US", "country_code": "us", "country_name": "United States",
+            "country_verified": True, "postal_verified": True,
+            "country_source": evidence.get("country_source", ""),
             "country_evidence": {**(lead.get("country_evidence") if isinstance(lead.get("country_evidence"), dict) else {}), **evidence},
             "public_business_address": public_address,
         })
+    else:
+        lead.update({"country_code": "", "country_verified": False, "postal_verified": False})
     email_addr = str(lead.get("email") or "").strip().lower()
     email_domain = email_addr.rsplit("@", 1)[1] if "@" in email_addr else ""
     own_domain = bool(email_domain and is_business_email_for_domain(email_addr, domain))
     mx_verified = bool(own_domain and is_valid_email_and_mx(email_addr, check_dns=True))
-    if mx_verified:
-        lead["mx_verified"] = True
-    else:
-        lead["mx_verified"] = False
+    lead["mx_verified"] = mx_verified
+    lead["email_mx_verified"] = mx_verified
 
     schema_types = set()
     scripts = re.findall(
@@ -463,7 +469,8 @@ def refresh_us_prospect_evidence(lead: dict) -> dict:
     source_domain = extract_actual_domain(source_url) if source_url else ""
     published_on_site = bool(source_domain and _registrable_domain(source_domain) == _registrable_domain(domain))
     commercial_verified = bool(
-        lead.get("country_verified") is True and str(lead.get("country_code", "")).upper() == "US"
+        lead.get("country_verified") is True and lead.get("postal_verified") is True
+        and str(lead.get("country_code", "")).upper() == "US"
         and commercial_type and own_domain and mx_verified and published_on_site
     )
     if commercial_verified:
