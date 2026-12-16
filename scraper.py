@@ -887,6 +887,10 @@ def _discover_overpass_website_leads(city, category, limit):
                 "is_verified_b2b": source.get("source_type") == "public_contact_page",
                 "status": "VERIFIED_READY", "candidate_outcome": "VERIFIED_READY",
             })
+            funnel["verified_ready"] += 1
+            funnel["outcomes"]["VERIFIED_READY"] = int(
+                funnel["outcomes"].get("VERIFIED_READY", 0) or 0
+            ) + 1
             print(f"[OVERPASS CANDIDATE] {domain} | MX_PASS | POSTAL_PASS | AWAITING_CRM_QUALIFICATION")
             break
     print(f"[OVERPASS] {city} {category}: {len(leads)} candidates passed DNS MX and US postal gates.")
