@@ -730,9 +730,9 @@ def discover_verified_leads(query: str = "small businesses needing web developme
 
 
 
-# Ordered high-availability public mirrors. Each request is bounded to 12s;
+# Ordered high-availability public mirrors. Allow city-regex queries to finish;
 # transient HTTP failures/timeouts immediately advance to the next mirror.
-OVERPASS_TIMEOUT_SECONDS = 12
+OVERPASS_TIMEOUT_SECONDS = 30
 OVERPASS_ENDPOINTS = (
     "https://overpass-api.de/api/interpreter",
     "https://overpass.private.coffee/api/interpreter",
@@ -766,7 +766,7 @@ def _overpass_query_for_bbox(bbox):
         for element in ("node", "way"):
             for website_key in ("website", "contact:website"):
                 filters.append(f'{element}["{key}"~"^({values})$"]["{website_key}"]({box});')
-    return "[out:json][timeout:25];(" + "".join(filters) + ");out center tags;"
+    return "[out:json][timeout:25];(" + "".join(filters) + ");out tags center 40;"
 
 def _overpass_elements(payload):
     if not isinstance(payload, dict) or not isinstance(payload.get("elements"), list):
@@ -905,7 +905,10 @@ def discover_overpass_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
         requested = 0
     if requested == 0:
         return []
+    # Las Vegas dentist was the proven live Hunter market in run #49708782680.
+    # Keep it first so production/scheduled cycles exercise the same POI path.
     markets = (
+        ("Las Vegas, Nevada", "dentist"),
         ("Houston, Texas", "dentist"),
         ("Seattle, Washington", "clinic"),
         ("Denver, Colorado", "roofer"),

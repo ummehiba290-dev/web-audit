@@ -57,6 +57,14 @@ jobs:
           restore-keys: |
             crm-memory-main-
 
+      # Download the authoritative same-run Hunter snapshot after cache restore.
+      - name: Download same-run encrypted CRM state from Hunter
+        if: needs.hunter-smoke.result == 'success' && github.event_name != 'pull_request'
+        uses: actions/download-artifact@v4
+        with:
+          name: encrypted-crm-memory
+          path: .
+
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
@@ -242,7 +250,7 @@ jobs:
 
     
   hunter-smoke:
-    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.event.inputs.mode == 'hunter-test')
+    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (github.event.inputs.mode == 'hunter-test' || github.event.inputs.mode == 'production'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Keep the PR test process hermetic: repository secrets/vars must not alter
