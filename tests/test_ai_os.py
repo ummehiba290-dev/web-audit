@@ -147,10 +147,13 @@ class TestOverpassCrmEvidenceNormalization(unittest.TestCase):
         self.assertEqual(funnel["verified_ready"], final["total_cycle_verified_ready"])
 
 
-    def test_full_hunter_cycle_ingests_ten_overpass_candidates_before_final_funnel(self):
+    def test_full_hunter_ingest_only_cycle_saves_encrypted_ready_crm_without_mail_io(self):
         import contextlib
         import io
         import json
+        import os
+        import tempfile
+        from cryptography.fernet import Fernet
         from unittest.mock import patch
 
         valid_candidates = [
@@ -181,21 +184,34 @@ class TestOverpassCrmEvidenceNormalization(unittest.TestCase):
                     "leads": [], "prospect_pool": [], "suppression_list": [],
                     "outreach_attempts": [], "metrics": {},
                 }
+                self.cipher = Fernet(Fernet.generate_key())
 
             def load_crm_state(self):
                 return self.state
 
             def save_crm_state(self, _state):
+                with open("agency_memory.enc", "wb") as artifact:
+                    artifact.write(self.cipher.encrypt(json.dumps(_state).encode("utf-8")))
+                self.state = _state
                 return "agency_memory.enc"
 
             def export_public_metrics(self, _state):
                 return {}
 
         class FakeCommander:
-            audit_mode = True
+            audit_mode = False
 
             def fetch_inbound_replies(self):
-                return []
+                raise AssertionError("Hunter ingestion-only must not access IMAP")
+
+            def dispatch_cold_email(self, *args, **kwargs):
+                raise AssertionError("Hunter ingestion-only must never dispatch SMTP")
+
+            def send_email(self, *args, **kwargs):
+                raise AssertionError("Hunter ingestion-only must never send replies")
+
+            def verify_connectivity(self):
+                raise AssertionError("Hunter ingestion-only must not run Gmail preflight")
 
         guard = FakeGuard()
         discovery_calls = {"count": 0}
@@ -231,10 +247,21 @@ class TestOverpassCrmEvidenceNormalization(unittest.TestCase):
             patch.object(ai_os, "rolling_attempts_in_last_24h", return_value=0),
             patch.object(ai_os, "reconcile_ghost_bounces", return_value=0),
             patch.object(ai_os, "send_cycle_telemetry"),
+            patch.dict("os.environ", {"HUNTER_INGEST_ONLY": "true"}),
+            tempfile.TemporaryDirectory() as temp_dir,
+            patch.chdir(temp_dir),
             contextlib.redirect_stdout(output),
         ):
             ai_os.run_agency_cycle()
 
+        self.assertTrue(os.path.isfile("agency_memory.enc"))
+        with open("agency_memory.enc", "rb") as artifact:
+            persisted_state = json.loads(guard.cipher.decrypt(artifact.read()).decode("utf-8"))
+        persisted_ready = [
+            item for item in persisted_state["prospect_pool"]
+            if item.get("crm_qualification_status") == "VERIFIED_READY"
+        ]
+        self.assertEqual(len(persisted_ready), 10)
         crm_pool = guard.state["prospect_pool"]
         ready = [item for item in crm_pool if item.get("crm_qualification_status") == "VERIFIED_READY"]
         held = [item for item in crm_pool if item.get("crm_qualification_status") == "HELD"]
