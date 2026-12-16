@@ -1,6 +1,7 @@
 import html
 import os
 import re
+import time
 import urllib.parse
 import urllib.request
 import json
@@ -768,14 +769,32 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
             "From": "ummehiba290@gmail.com",
         },
     )
+    def fallback_to_first_party_search(reason: str):
+        # Do not hammer Nominatim after a challenge/rate-limit response. Switch to
+        # DDG HTML/Lite/Bing; their own bounded backoff and normal first-party,
+        # country, custom-domain, and DNS MX gates remain in force.
+        delay = 1
+        print(f"[NOMINATIM] {reason}; pausing {delay}s then rotating to first-party search providers.")
+        time.sleep(delay)
+        fallback_query = f"{category} {city} {country_name} official business website"
+        leads = discover_verified_leads(fallback_query, limit, use_serpapi=False)
+        print(f"[NOMINATIM] First-party search fallback qualified {len(leads)} MX-verified contact(s).")
+        return leads
+
     try:
         with safe_urlopen(request, timeout=25) as response:
-            payload = json.loads(response.read(2_000_000).decode("utf-8", errors="replace"))
+            status = getattr(response, "status", 200)
+            body = response.read(2_000_000).decode("utf-8", errors="replace")
+        challenge_markers = ("captcha", "verify you are human", "automated queries",
+                             "access denied", "challenge-platform", "rate limit")
+        if status in (202, 403) or any(marker in body[:100_000].casefold() for marker in challenge_markers):
+            return fallback_to_first_party_search(f"HTTP {status} challenge response")
+        payload = json.loads(body)
         if not isinstance(payload, list):
-            return []
+            return fallback_to_first_party_search("non-JSON/list response")
     except Exception as exc:
-        print(f"[NOMINATIM] {code} {city} request unavailable ({type(exc).__name__}); no candidates accepted.")
-        return []
+        print(f"[NOMINATIM] {code} {city} request unavailable ({type(exc).__name__}); rotating safely.")
+        return fallback_to_first_party_search(f"{type(exc).__name__} provider failure")
 
     results, seen_domains, seen_emails = [], set(), set()
     for place in payload:

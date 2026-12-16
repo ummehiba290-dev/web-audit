@@ -67,6 +67,29 @@ class DiscoveryHardeningTests(unittest.TestCase):
         self.assertEqual(params["countrycodes"], ["us"])
         self.assertEqual(request.get_header("User-agent").split()[0], "UmmehibaLeadResearch/1.0")
 
+    @patch.dict(os.environ, {"GITHUB_RUN_NUMBER": "0"})
+    @patch("scraper.time.sleep")
+    @patch("scraper.discover_verified_leads", return_value=[{
+        "business_name": "Fallback Dentist", "country_code": "US",
+        "country_verified": True, "email_mx_verified": True,
+    }])
+    @patch("scraper.safe_urlopen")
+    def test_nominatim_http_202_rotates_to_first_party_mx_verified_search(
+        self, mocked_open, fallback_search, mocked_sleep
+    ):
+        class ChallengeResponse:
+            status = 202
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, *args): return b"<html>captcha verify you are human</html>"
+
+        mocked_open.return_value = ChallengeResponse()
+        leads = scraper.discover_osm_b2b_leads(limit=1)
+        self.assertEqual(leads[0]["business_name"], "Fallback Dentist")
+        fallback_search.assert_called_once()
+        self.assertFalse(fallback_search.call_args.kwargs["use_serpapi"])
+        mocked_sleep.assert_called_once_with(1)
+
 
 if __name__ == "__main__":
     unittest.main()
