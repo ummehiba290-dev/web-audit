@@ -29,6 +29,9 @@ LAST_CANDIDATE_FUNNEL = {}
 # Permanently exclude directory/review aggregators from lead qualification.
 EXCLUDED_DIRECTORY_DOMAINS = {
     "yelp.com", "yelp.ca", "yelp.co.uk", "yelp.com.au",
+    "facebook.com", "fb.com", "instagram.com", "linkedin.com", "mapquest.com",
+    "yellowpages.com", "yellowpages.ca", "yellowpages.co.uk", "yellowpages.com.au",
+    "wikipedia.org", "apple.com", "maps.apple.com", "google.com", "bing.com",
     "clutch.co", "clutch.io", "clearlyrated.com",
     "yellowpages.com", "yellowpages.ca", "yellowpages.co.uk", "yellowpages.com.au",
     "tradeindia.com", "f6s.com", "educba.com", "technologyadvice.com", "123dentist.com",
@@ -116,23 +119,65 @@ def is_business_email_for_domain(email: str, website_domain: str) -> bool:
 SEARCH_ENDPOINT = "https://serpapi.com/search.json"
 
 
-def extract_actual_domain(url_or_redirect: str) -> str:
-    if not url_or_redirect or not isinstance(url_or_redirect, str):
+def unwrap_search_result_url(url_or_redirect: str, _depth: int = 0) -> str:
+    """Resolve Bing/DDG/Google tracking links and relative result hrefs safely."""
+    if not isinstance(url_or_redirect, str) or not url_or_redirect.strip() or _depth > 5:
         return ""
-    text = url_or_redirect.strip()
+    raw = html.unescape(url_or_redirect.strip()).replace("\\/", "/")
     try:
-        parsed = urllib.parse.urlparse(text if "://" in text else "https://" + text)
+        parsed = urllib.parse.urlparse(raw)
+        if not parsed.scheme and not parsed.netloc:
+            # Search parsers sometimes return protocol-relative or engine-relative hrefs.
+            if raw.startswith("//"):
+                raw = "https:" + raw
+            elif raw.startswith("/l/"):
+                raw = "https://duckduckgo.com" + raw
+            elif raw.startswith(("/ck/a", "/aclick")):
+                raw = "https://www.bing.com" + raw
+            elif raw.startswith("/url"):
+                raw = "https://www.google.com" + raw
+            elif raw.startswith("/"):
+                return ""
+            else:
+                raw = "https://" + raw
+            parsed = urllib.parse.urlparse(raw)
+        host = (parsed.hostname or "").lower().rstrip(".")
         params = urllib.parse.parse_qs(parsed.query)
-        for key in ("uddg", "q", "url"):
-            if params.get(key):
-                return extract_actual_domain(params[key][0])
-        if parsed.netloc.endswith(("google.com", "bing.com")) and parsed.path.startswith("/url"):
-            for key in ("q", "url"):
-                if params.get(key):
-                    return extract_actual_domain(params[key][0])
-        host = (parsed.hostname or "").lower()
+        target = ""
+        if (not host and parsed.path.startswith("/l/")) or (host.endswith("duckduckgo.com") and parsed.path.startswith("/l/")):
+            target = next(iter(params.get("uddg", [])), "")
+        elif (not host and (parsed.path.startswith("/ck/a") or parsed.path.startswith("/aclick"))) or (host.endswith("bing.com") and (parsed.path.startswith("/ck/a") or parsed.path.startswith("/aclick"))):
+            target = next(iter(params.get("u", []) or params.get("url", [])), "")
+            if target.startswith("a1"):
+                import base64
+                encoded = target[2:]
+                encoded += "=" * (-len(encoded) % 4)
+                try:
+                    target = base64.urlsafe_b64decode(encoded.encode("ascii")).decode("utf-8")
+                except Exception:
+                    target = ""
+        elif host.endswith(("google.com", "google.co.uk")) and parsed.path.startswith("/url"):
+            target = next(iter(params.get("q", []) or params.get("url", [])), "")
+        elif host.endswith(("duckduckgo.com", "bing.com")):
+            target = next(iter(params.get("uddg", []) or params.get("url", []) or params.get("q", [])), "")
+        if target:
+            return unwrap_search_result_url(urllib.parse.unquote(target), _depth + 1)
+        if parsed.scheme.lower() not in {"http", "https"} or not host:
+            return ""
+        return urllib.parse.urlunparse((parsed.scheme.lower(), parsed.netloc, parsed.path or "/", "", "", ""))
+    except (ValueError, TypeError, UnicodeError):
+        return ""
+
+
+def extract_actual_domain(url_or_redirect: str) -> str:
+    """Return the canonical host from a direct or search-engine-wrapped URL."""
+    unwrapped = unwrap_search_result_url(url_or_redirect)
+    if not unwrapped:
+        return ""
+    try:
+        host = (urllib.parse.urlsplit(unwrapped).hostname or "").lower().rstrip(".")
         return host[4:] if host.startswith("www.") else host
-    except Exception:
+    except ValueError:
         return ""
 
 
@@ -503,6 +548,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                 hold_reason_counts["country_unverified"] += 1
             email_sources = _email_sources_from_site(base_url)
             funnel["domains_crawled"] += 1
+            print(f"[HUNTER CANDIDATE] {domain} | CRAWLED")
             domain_sources = [
                 source for source in email_sources
                 if is_business_email_for_domain(source.get("email", ""), domain)

@@ -88,5 +88,57 @@ class TestScraperResilience(unittest.TestCase):
         self.assertEqual(len(newly_discovered), 1)
 
 
+    def test_unwrap_bing_and_duckduckgo_search_redirects(self):
+        import base64
+        from urllib.parse import quote
+        target = "https://www.exampledentist.com/contact"
+        encoded = base64.urlsafe_b64encode(target.encode()).decode().rstrip("=")
+        bing = "https://www.bing.com/ck/a?u=a1" + encoded
+        ddg = "https://duckduckgo.com/l/?uddg=" + quote(target, safe="")
+        self.assertEqual(scraper.extract_actual_domain(bing), "exampledentist.com")
+        self.assertEqual(scraper.extract_actual_domain(ddg), "exampledentist.com")
+        self.assertEqual(scraper.extract_actual_domain("/l/?uddg=" + quote(target, safe="")), "exampledentist.com")
+
+    def test_search_redirects_filter_platform_domains(self):
+        self.assertFalse(scraper.is_local_smb_result("yelp.com", "Houston dentist", "local dentist"))
+        self.assertFalse(scraper.is_local_smb_result("facebook.com", "Houston dentist", "local dentist"))
+        self.assertFalse(scraper.is_local_smb_result("mapquest.com", "Houston dentist", "local dentist"))
+
+    @patch.object(scraper, "is_valid_email_and_mx", return_value=True)
+    @patch.object(scraper, "_email_sources_from_site", return_value=[
+        {"email": "office@houstondental.example", "source_url": "https://houstondental.example/contact",
+         "source_type": "public_contact_page"}
+    ])
+    @patch.object(scraper, "verify_business_country", return_value={
+        "country": "US", "country_name": "United States", "country_verified": True,
+        "country_source": "public_postal_address", "country_tld_hint": "",
+        "country_tld_hint_only": False,
+    })
+    @patch.object(scraper, "_public_postal_address_from_site", return_value="1200 Main St, Houston, TX 77002, US")
+    @patch.object(scraper, "_country_and_subscriber_type_from_site", return_value=("US", "corporate"))
+    @patch.object(scraper, "duckduckgo_search_payload")
+    def test_redirected_search_result_flows_through_crawler_to_verified_ready(
+        self, search, _site_type, _address, _country, _mx, _contacts
+    ):
+        from urllib.parse import quote
+        target = "https://www.houstondental.example/contact"
+        ddg = "https://duckduckgo.com/l/?uddg=" + quote(target, safe="")
+        search.return_value = {"organic_results": [{
+            "link": ddg, "title": "Houston Dental Clinic", "snippet": "Independent dentist"
+        }]}
+        scraper.LAST_CANDIDATE_FUNNEL.clear()
+        results = scraper.discover_verified_leads(
+            query="dentist Houston TX", limit=5, use_serpapi=False
+        )
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["domain"], "houstondental.example")
+        self.assertEqual(results[0]["status"], "VERIFIED_READY")
+        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["domains_crawled"], 1)
+        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["emails_found"], 1)
+        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["mx_passed"], 1)
+        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["verified_ready"], 1)
+        scraper.LAST_CANDIDATE_FUNNEL.clear()
+
+
 if __name__ == "__main__":
     unittest.main()
