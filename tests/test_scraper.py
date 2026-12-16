@@ -76,7 +76,6 @@ class TestScraperResilience(unittest.TestCase):
         self.assertEqual(results[0]["status"], "VERIFIED_READY")
         self.assertEqual(results[0]["candidate_outcome"], "VERIFIED_READY")
         self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["verified_ready"], 1)
-        scraper.LAST_CANDIDATE_FUNNEL.clear()
         self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["outcomes"]["VERIFIED_READY"], 1)
         queue = ai_os.merge_discovered_prospects([], results)
         self.assertEqual(len(queue), 1)
@@ -138,6 +137,7 @@ class TestScraperResilience(unittest.TestCase):
         self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["emails_found"], 1)
         self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["mx_passed"], 1)
         self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["verified_ready"], 1)
+        scraper.LAST_CANDIDATE_FUNNEL.clear()
 
 
 if __name__ == "__main__":
