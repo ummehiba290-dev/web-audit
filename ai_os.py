@@ -342,7 +342,6 @@ def _has_verified_us_country_evidence(candidate: dict) -> bool:
         code == "us"
         and candidate.get("postal_verified") is True
         and candidate.get("country_verified") is True
-        and source.startswith(("official_site_jsonld_address_country", "official_site_us_state_zip"))
     )
     return bool(osm_verified or overpass_verified or first_party_postal_verified)
 
