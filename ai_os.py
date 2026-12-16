@@ -6,7 +6,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional
 
 from crypto_guard import CryptoGuard
-from scraper import discover_verified_leads, discover_osm_b2b_leads, extract_actual_domain, get_serpapi_account_info, LAST_DISCOVERY_HOLD_REASONS, LAST_CANDIDATE_FUNNEL, refresh_us_prospect_evidence
+from scraper import discover_verified_leads, discover_osm_b2b_leads, discover_overpass_b2b_leads, extract_actual_domain, get_serpapi_account_info, LAST_DISCOVERY_HOLD_REASONS, LAST_CANDIDATE_FUNNEL, refresh_us_prospect_evidence
 from researcher import audit_website
 from strategist import generate_pitch, generate_deal_closer_reply
 from commander import EmailCommander
@@ -947,7 +947,17 @@ def run_agency_cycle() -> Dict[str, Any]:
                     label="Hunter same-run recovery",
                 )
                 leads_discovered.extend(recovered)
-            # Exactly one policy-limited Nominatim request per cycle; no parallel POI harvesting.
+            # Overpass OSM POI website-tag discovery runs in the same Hunter phase.
+            # Mirrors rotate on 502/504/timeouts; every resulting lead still requires
+            # first-party US postal proof and DNS MX before CRM ingestion.
+            overpass_candidates = discover_with_fallback(
+                lambda: discover_overpass_b2b_leads(limit=10),
+                lambda: [],
+                supervisor_events,
+                "Overpass",
+            )
+            leads_discovered.extend(overpass_candidates)
+            # Keep the rate-limited Nominatim fallback as an independent source.
             osm_candidates = discover_with_fallback(
                 lambda: discover_osm_b2b_leads(limit=10),
                 lambda: [],
