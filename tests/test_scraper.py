@@ -22,6 +22,9 @@ class FakeResponse:
 
 
 class TestScraperResilience(unittest.TestCase):
+    def setUp(self):
+        scraper._CYCLE_CRAWLED_DOMAINS.clear()
+
     # Regression coverage for challenge rotation and strict lead qualification.
     @patch.object(discovery_fallback, "safe_urlopen")
     def test_http_202_challenge_is_not_parsed_as_search_results(self, mocked):
@@ -245,6 +248,9 @@ if __name__ == "__main__":
 
 
 class TestRun163Regressions(unittest.TestCase):
+    def setUp(self):
+        scraper._CYCLE_CRAWLED_DOMAINS.clear()
+
     def test_reference_publishers_and_national_bank_are_rejected(self):
         for domain in ("independent.co.uk", "merriam-webster.com", "britannica.com", "usbank.com"):
             with self.subTest(domain=domain):
