@@ -16,6 +16,9 @@ class TestOutreachCompliance(unittest.TestCase):
         "OUTREACH_APPROVED_COUNTRIES": "GB",
         "BUSINESS_POSTAL_ADDRESS": "Verified Business Address",
         "BUSINESS_POSTAL_ADDRESS_VERIFIED": "true",
+        "UK_B2B_LIA_POLICY_APPROVED": "true",
+        "UK_B2B_LIA_REVIEWER": "Compliance Owner",
+        "UK_B2B_LIA_REVIEWED_AT": "2026-12-10",
     }, clear=False)
     def test_verified_osm_country_code_is_accepted(self):
         lead = {
@@ -225,6 +228,59 @@ class TestOutreachCompliance(unittest.TestCase):
         self.assertFalse(ok)
         self.assertNotIn("legitimate_interests_assessment", lead)
         self.assertIn("role-relevance", reason)
+
+
+    @patch.dict(os.environ, {
+        "OUTREACH_APPROVED_COUNTRIES": "GB",
+        "BUSINESS_POSTAL_ADDRESS": "Verified Business Address",
+        "BUSINESS_POSTAL_ADDRESS_VERIFIED": "true",
+    }, clear=True)
+    def test_uk_lead_hard_blocked_when_lia_attestation_is_unset(self):
+        lead = {
+            "country_code": "gb", "country_verified": True,
+            "country_source": "openstreetmap_nominatim",
+            "subscriber_type": "corporate",
+        }
+        ok, reason = check_outreach_compliance(lead)
+        self.assertFalse(ok)
+        self.assertEqual(reason, "BLOCKED_MISSING_UK_LIA_ATTESTATION")
+
+    @patch.dict(os.environ, {
+        "OUTREACH_APPROVED_COUNTRIES": "GB",
+        "BUSINESS_POSTAL_ADDRESS": "Verified Business Address",
+        "BUSINESS_POSTAL_ADDRESS_VERIFIED": "true",
+        "UK_B2B_LIA_POLICY_APPROVED": "false",
+        "UK_B2B_LIA_REVIEWER": "Compliance Owner",
+        "UK_B2B_LIA_REVIEWED_AT": "2026-12-10",
+    }, clear=True)
+    def test_uk_lead_hard_blocked_when_lia_policy_is_false(self):
+        lead = {
+            "country_code": "uk", "country_verified": True,
+            "country_source": "openstreetmap_nominatim",
+            "subscriber_type": "corporate",
+        }
+        ok, reason = check_outreach_compliance(lead)
+        self.assertFalse(ok)
+        self.assertEqual(reason, "BLOCKED_MISSING_UK_LIA_ATTESTATION")
+
+    @patch.dict(os.environ, {
+        "OUTREACH_APPROVED_COUNTRIES": "US",
+        "BUSINESS_POSTAL_ADDRESS": "Verified Business Address",
+        "BUSINESS_POSTAL_ADDRESS_VERIFIED": "true",
+        "UK_B2B_LIA_POLICY_APPROVED": "false",
+        "UK_B2B_LIA_REVIEWER": "",
+        "UK_B2B_LIA_REVIEWED_AT": "",
+    }, clear=True)
+    def test_us_lead_is_not_affected_by_missing_uk_lia_flags(self):
+        lead = {
+            "country_code": "US", "country_verified": True,
+            "country_source": "openstreetmap_nominatim",
+            "subscriber_type": "corporate", "postal_verified": True,
+            "mx_verified": True,
+            "email": "office@example.com",
+        }
+        ok, reason = check_outreach_compliance(lead)
+        self.assertTrue(ok, reason)
 
     @patch.dict(os.environ, {"OUTREACH_APPROVED_COUNTRIES": "United States", **ADDRESS_ENV})
     def test_rejects_bare_us_code_without_osm_provenance(self):
