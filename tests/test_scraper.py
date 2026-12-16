@@ -21,6 +21,7 @@ class FakeResponse:
 
 
 class TestScraperResilience(unittest.TestCase):
+    # Regression coverage for challenge rotation and strict lead qualification.
     @patch.object(discovery_fallback, "safe_urlopen")
     def test_http_202_challenge_is_not_parsed_as_search_results(self, mocked):
         mocked.return_value = FakeResponse(202, "<html>captcha verify you are human</html>")
