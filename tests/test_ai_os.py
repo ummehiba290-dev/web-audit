@@ -257,6 +257,9 @@ class TestOverpassCrmEvidenceNormalization(unittest.TestCase):
         self.assertEqual(final_summary["total_ready_in_crm"], 10)
         self.assertEqual(ai_os.LAST_CANDIDATE_FUNNEL["verified_ready"],
                          final_summary["total_cycle_verified_ready"])
+        # Do not leak global scraper telemetry into the following test modules.
+        ai_os.LAST_CANDIDATE_FUNNEL.clear()
+        ai_os.LAST_DISCOVERY_HOLD_REASONS.clear()
 
 
 if __name__ == "__main__":
