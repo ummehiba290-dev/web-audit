@@ -284,6 +284,12 @@ class TestRun163Regressions(unittest.TestCase):
 
 
 class TestOverpassWebsiteFirst(unittest.TestCase):
+    def test_bing_parser_only_accepts_organic_b_algo_heading_links(self):
+        from discovery_fallback import _Parser
+        parser = _Parser("bing")
+        parser.feed('<ul><li class="b_algo"><h2><a href="https://localdentist.test">Local Dentist</a></h2></li><li><h2><a href="https://dictionary.test">Dictionary result</a></h2></li></ul>')
+        self.assertEqual([item["link"] for item in parser.results], ["https://localdentist.test"])
+
     def setUp(self):
         scraper._CYCLE_CRAWLED_DOMAINS.clear()
 
