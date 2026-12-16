@@ -166,7 +166,10 @@ class TestOutreachCompliance(unittest.TestCase):
         ok, _ = check_outreach_compliance({"country": "United Kingdom"})
         self.assertFalse(ok)
 
-    @patch.dict(os.environ, {"OUTREACH_APPROVED_COUNTRIES": "United Kingdom", **ADDRESS_ENV})
+    @patch.dict(os.environ, {"OUTREACH_APPROVED_COUNTRIES": "United Kingdom", **ADDRESS_ENV,
+                         "UK_B2B_LIA_POLICY_APPROVED": "true",
+                         "UK_B2B_LIA_REVIEWER": "Compliance Owner",
+                         "UK_B2B_LIA_REVIEWED_AT": "2026-12-10"})
     def test_blocks_uk_boolean_lia_without_documented_assessment(self):
         lead = {"country": "GB", "country_code": "GB", "country_verified": True,
                 "country_source": "openstreetmap_nominatim", "subscriber_type": "corporate",
