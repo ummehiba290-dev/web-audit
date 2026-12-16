@@ -178,6 +178,8 @@ class TestOverpassCrmEvidenceNormalization(unittest.TestCase):
                           email="contact@missingmx.example", mx_verified=False)
         discoveries = valid_candidates + [missing_postal, missing_mx]
 
+        artifact_dir = tempfile.TemporaryDirectory()
+
         class FakeGuard:
             def __init__(self):
                 self.state = {
@@ -185,12 +187,13 @@ class TestOverpassCrmEvidenceNormalization(unittest.TestCase):
                     "outreach_attempts": [], "metrics": {},
                 }
                 self.cipher = Fernet(Fernet.generate_key())
+                self.artifact_path = os.path.join(artifact_dir.name, "agency_memory.enc")
 
             def load_crm_state(self):
                 return self.state
 
             def save_crm_state(self, _state):
-                with open("agency_memory.enc", "wb") as artifact:
+                with open(self.artifact_path, "wb") as artifact:
                     artifact.write(self.cipher.encrypt(json.dumps(_state).encode("utf-8")))
                 self.state = _state
                 return "agency_memory.enc"
@@ -248,14 +251,12 @@ class TestOverpassCrmEvidenceNormalization(unittest.TestCase):
             patch.object(ai_os, "reconcile_ghost_bounces", return_value=0),
             patch.object(ai_os, "send_cycle_telemetry"),
             patch.dict("os.environ", {"HUNTER_INGEST_ONLY": "true"}),
-            tempfile.TemporaryDirectory() as temp_dir,
-            patch.chdir(temp_dir),
             contextlib.redirect_stdout(output),
         ):
             ai_os.run_agency_cycle()
 
-        self.assertTrue(os.path.isfile("agency_memory.enc"))
-        with open("agency_memory.enc", "rb") as artifact:
+        self.assertTrue(os.path.isfile(guard.artifact_path))
+        with open(guard.artifact_path, "rb") as artifact:
             persisted_state = json.loads(guard.cipher.decrypt(artifact.read()).decode("utf-8"))
         persisted_ready = [
             item for item in persisted_state["prospect_pool"]
@@ -287,6 +288,7 @@ class TestOverpassCrmEvidenceNormalization(unittest.TestCase):
         # Do not leak global scraper telemetry into the following test modules.
         ai_os.LAST_CANDIDATE_FUNNEL.clear()
         ai_os.LAST_DISCOVERY_HOLD_REASONS.clear()
+        artifact_dir.cleanup()
 
 
 if __name__ == "__main__":
