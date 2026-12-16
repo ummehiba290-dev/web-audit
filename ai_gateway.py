@@ -52,7 +52,7 @@ def _request_model(api_key, model, system_prompt, prompt, request_timeout):
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key,
                  "User-Agent": "Ummehiba-Agency-AI/1.0"}, method="POST",
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urllib.request.urlopen(request, timeout=request_timeout) as response:
         data = json.loads(response.read().decode("utf-8"))
     result = _extract_text(data)
     if not result:
