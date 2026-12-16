@@ -10,7 +10,7 @@ TRANSIENT_HTTP_ERRORS = {500, 502, 504}
 RETRY_DELAYS_SECONDS = (1, 2)
 DEFAULT_MODEL = "gemini-3.8-flash"
 # Keep a short, ordered compatibility chain; operators may override it explicitly.
-DEFAULT_FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-3.5-flash-lite")
+DEFAULT_FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
 
 
 def _extract_text(data):
@@ -82,7 +82,7 @@ def generate_text(prompt, timeout=90, system_prompt=None):
     for model_index, model in enumerate(models):
         for attempt in range(len(RETRY_DELAYS_SECONDS) + 1):
             try:
-                result = _request_model(api_key, model, system_prompt, prompt, timeout)
+                result = _request_model(api_key, model, system_prompt, prompt, request_timeout)
                 # Validate the structured contract here so malformed output advances to
                 # the next model instead of being rejected only after the gateway returns.
                 try:
