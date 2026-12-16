@@ -315,3 +315,33 @@ class TestHunterIngestOnlyDispatchIsolation(unittest.TestCase):
         commander = type("Commander", (), {"audit_mode": True})()
         with patch.dict("os.environ", {"HUNTER_INGEST_ONLY": "false"}):
             self.assertFalse(ai_os.live_dispatch_enabled(commander))
+
+
+class TestSalesDispatchFastPath(unittest.TestCase):
+    def test_explicit_sales_dispatch_only_skips_discovery_even_without_ready_leads(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", {"SALES_DISPATCH_ONLY": "true", "HUNTER_INGEST_ONLY": "false"}, clear=True):
+            self.assertTrue(ai_os.sales_dispatch_only_enabled())
+            self.assertTrue(ai_os.should_skip_sales_discovery({"prospect_pool": [], "leads": []}))
+
+    def test_hunter_false_with_verified_ready_crm_skips_discovery(self):
+        from unittest.mock import patch
+        state = {"prospect_pool": [{
+            "status": "VERIFIED_READY",
+            "crm_qualification_status": "VERIFIED_READY",
+            "outreach_ready": True,
+        }], "leads": []}
+        with patch.dict("os.environ", {"SALES_DISPATCH_ONLY": "false", "HUNTER_INGEST_ONLY": "false"}, clear=True):
+            self.assertTrue(ai_os.crm_has_verified_ready_candidates(state))
+            self.assertTrue(ai_os.should_skip_sales_discovery(state))
+
+    def test_hunter_false_without_ready_crm_does_not_smart_skip(self):
+        from unittest.mock import patch
+        state = {"prospect_pool": [{"status": "HELD", "crm_qualification_status": "HELD"}], "leads": []}
+        with patch.dict("os.environ", {"SALES_DISPATCH_ONLY": "false", "HUNTER_INGEST_ONLY": "false"}, clear=True):
+            self.assertFalse(ai_os.should_skip_sales_discovery(state))
+
+    def test_hunter_ingest_only_does_not_enable_sales_dispatch_fastpath(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", {"SALES_DISPATCH_ONLY": "false", "HUNTER_INGEST_ONLY": "true"}, clear=True):
+            self.assertFalse(ai_os.should_skip_sales_discovery({"prospect_pool": [], "leads": []}))

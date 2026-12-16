@@ -38,7 +38,7 @@ jobs:
     needs: hunter-smoke
     if: always() && github.event_name != 'pull_request' && (needs.hunter-smoke.result == 'success' || needs.hunter-smoke.result == 'skipped')
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 30
     env:
       ENABLE_AUTONOMOUS_OUTREACH: ${{ secrets.ENABLE_AUTONOMOUS_OUTREACH }}
     steps:
@@ -188,6 +188,8 @@ jobs:
           CRYPTO_NETWORK: ${{ vars.CRYPTO_NETWORK }}
           CRYPTO_ASSET: ${{ vars.CRYPTO_ASSET }}
           MAX_SENDS_PER_CYCLE: '2'
+          SALES_DISPATCH_ONLY: 'true'
+          HUNTER_INGEST_ONLY: 'false'
           OVERPASS_ENABLED: 'true'
           OVERPASS_CANDIDATE_TARGET: '10'
           ENABLE_AUTONOMOUS_OUTREACH: ${{ secrets.ENABLE_AUTONOMOUS_OUTREACH }}

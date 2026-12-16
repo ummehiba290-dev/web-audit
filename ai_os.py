@@ -27,6 +27,38 @@ def hunter_ingest_only_enabled() -> bool:
     return os.getenv("HUNTER_INGEST_ONLY", "").strip().lower() in {"1", "true", "yes"}
 
 
+def sales_dispatch_only_enabled() -> bool:
+    """Explicit fast path: process the handed-off CRM without running discovery."""
+    return os.getenv("SALES_DISPATCH_ONLY", "false").strip().lower() in {"1", "true", "yes"}
+
+
+def crm_has_verified_ready_candidates(crm_state: dict) -> bool:
+    """Recognize only CRM records already qualified as dispatch-ready by Hunter."""
+    if not isinstance(crm_state, dict):
+        return False
+    for collection in (crm_state.get("prospect_pool", []), crm_state.get("leads", [])):
+        if not isinstance(collection, list):
+            continue
+        for candidate in collection:
+            if not isinstance(candidate, dict):
+                continue
+            status = str(candidate.get("status", "")).strip().upper()
+            qualification = str(candidate.get("crm_qualification_status", "")).strip().upper()
+            outcome = str(candidate.get("candidate_outcome", "")).strip().upper()
+            if status in {"VERIFIED_READY", "READY_FOR_DISPATCH"} or qualification == "VERIFIED_READY" or outcome == "VERIFIED_READY":
+                if candidate.get("outreach_ready") is not False:
+                    return True
+    return False
+
+
+def should_skip_sales_discovery(crm_state: dict) -> bool:
+    """Skip redundant discovery for explicit dispatch-only or handed-off ready CRM."""
+    if sales_dispatch_only_enabled():
+        return True
+    hunter_flag = os.getenv("HUNTER_INGEST_ONLY", "").strip().lower()
+    return hunter_flag in {"0", "false", "no"} and crm_has_verified_ready_candidates(crm_state)
+
+
 def live_dispatch_enabled(commander) -> bool:
     """Separate live CRM qualification from authorization to contact prospects."""
     return not commander.audit_mode and not hunter_ingest_only_enabled()
@@ -821,6 +853,15 @@ def run_agency_cycle() -> Dict[str, Any]:
     existing_domains = {str(l.get("domain", "")).strip().lower() for l in crm_state.get("leads", []) if l.get("domain")}
     suppressed = {str(x).strip().lower() for x in crm_state.get("suppression_list", [])}
 
+    # A same-run Hunter artifact is authoritative for dispatch. Do not spend
+    # another cycle on Bing/Overpass/Nominatim when CRM already has ready records.
+    sales_dispatch_skip_discovery = should_skip_sales_discovery(crm_state)
+    if sales_dispatch_skip_discovery:
+        run_lead_search = False
+        run_platform_search = False
+        queries = ""
+        print("[SALES DISPATCH ONLY] Verified CRM handoff detected; redundant lead discovery skipped.")
+
     # Archive only explicitly identified legacy non-US held records. Unknown country
     # evidence is never inferred from a TLD and is left untouched for manual review.
     archived_non_us = []
@@ -909,7 +950,7 @@ def run_agency_cycle() -> Dict[str, Any]:
     compliance_skips_this_cycle = 0
     compliance_skip_reasons = {}
     leads_discovered = []
-    if run_lead_search and queries:
+    if run_lead_search and queries and not sales_dispatch_skip_discovery:
         def _hunter_search(query, paid):
             return discover_with_fallback(
                 lambda: discover_verified_leads(
@@ -1036,7 +1077,7 @@ def run_agency_cycle() -> Dict[str, Any]:
     if not queue_has_eligible_compliant_candidate(
         prospect_pool, existing_emails, existing_domains,
         attempted_emails, attempted_domains, suppressed
-    ) and search_budget_remaining > 0 and search_key_present:
+    ) and search_budget_remaining > 0 and search_key_present and not sales_dispatch_skip_discovery:
         fallback_query = (
             "United Kingdom UK and United States US incorporated corporate businesses "
             "official company websites professional services software automation public business contact page"
@@ -1204,6 +1245,11 @@ def run_agency_cycle() -> Dict[str, Any]:
             print("[HUNTER INGEST ONLY] Candidate retained as READY_FOR_DISPATCH; no email transport invoked.")
         else:
             success = commander.dispatch_cold_email(email_addr, pitch["subject"], pitch["body"])
+        if success and dispatch_enabled:
+            safe_domain = re.sub(r"[^a-z0-9.-]", "", str(domain or "").strip().lower())[:253]
+            smtp_status = getattr(commander, "last_smtp_status", None)
+            message_hash = str(getattr(commander, "last_message_id_hash", "") or "")
+            print(f"[DISPATCH AUDIT] domain={safe_domain or 'unavailable'} smtp_status={smtp_status} message_id_sha256={message_hash or 'unavailable'}")
         # Audit simulations are never recorded as real sends or real leads.
         if success and dispatch_enabled:
             sent_at = datetime.now(timezone.utc).isoformat()
