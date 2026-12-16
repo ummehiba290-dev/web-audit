@@ -182,11 +182,11 @@ _US_STATE_CODES = set("AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME 
 def verify_us_secondary_evidence(domain: str, official_page: str,
                                  public_address: str = "",
                                  discovery_context: str = "") -> dict:
-    """Verify US jurisdiction from corroborated official-site evidence when OSM is incomplete.
+    """Verify US jurisdiction from first-party postal-address evidence only.
 
-    A US-looking phone number alone is deliberately insufficient. Accept either an
-    explicit US addressCountry in first-party JSON-LD, or a first-party US state +
-    ZIP, or a matching city/state target present in both search context and site.
+    A ccTLD, search snippet, phone number, or isolated ZIP/state mention is not
+    sufficient. Prefer a complete Schema.org PostalAddress; otherwise require a
+    contiguous city/state/ZIP address pattern on the fetched official website.
     """
     page = str(official_page or "")
     context = str(discovery_context or "")
@@ -194,16 +194,27 @@ def verify_us_secondary_evidence(domain: str, official_page: str,
         r"<script\b[^>]*type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script\s*>",
         page, flags=re.I | re.S,
     )
-    countries = []
+    us_labels = {"us", "usa", "united states", "united states of america"}
+    postal_addresses = []
 
     def walk(value):
         if isinstance(value, dict):
-            for key, child in value.items():
-                if key == "addressCountry":
-                    if isinstance(child, dict):
-                        child = child.get("name") or child.get("@id") or ""
-                    if isinstance(child, str):
-                        countries.append(child.strip().casefold())
+            address = value.get("address")
+            if isinstance(address, dict):
+                country = address.get("addressCountry", "")
+                if isinstance(country, dict):
+                    country = country.get("name") or country.get("@id") or ""
+                state = str(address.get("addressRegion") or "").strip()
+                postal = str(address.get("postalCode") or "").strip()
+                locality = str(address.get("addressLocality") or "").strip()
+                street = str(address.get("streetAddress") or "").strip()
+                if (str(country).strip().casefold() in us_labels and state and locality
+                        and re.search(r"^\d{5}(?:-\d{4})?$", postal) and street):
+                    postal_addresses.append({
+                        "street": street, "locality": locality, "state": state,
+                        "postal": postal,
+                    })
+            for child in value.values():
                 walk(child)
         elif isinstance(value, list):
             for child in value:
@@ -214,31 +225,43 @@ def verify_us_secondary_evidence(domain: str, official_page: str,
             walk(json.loads(script))
         except (ValueError, TypeError):
             continue
-    us_labels = {"us", "usa", "united states", "united states of america"}
-    if any(value in us_labels for value in countries):
+    if postal_addresses:
         return {"country": "US", "country_name": "United States",
-                "country_verified": True, "country_source": "official_site_jsonld_address_country"}
+                "country_verified": True, "country_source": "official_site_schema_postal_address"}
 
-    text = " ".join((page, str(public_address or "")))
-    state_pattern = "|".join(re.escape(x) for x in _US_STATE_NAMES)
-    code_pattern = "|".join(sorted(_US_STATE_CODES))
-    if re.search(rf"\b(?:{state_pattern})\b[^\n]{{0,80}}\b\d{{5}}(?:-\d{{4}})?\b", text, re.I):
+    # First-party visible address fallback: city, full state or valid USPS code,
+    # followed by a 5-digit ZIP (optionally ZIP+4). No phone or TLD inference.
+    states = {
+        "ALABAMA":"AL","ALASKA":"AK","ARIZONA":"AZ","ARKANSAS":"AR","CALIFORNIA":"CA",
+        "COLORADO":"CO","CONNECTICUT":"CT","DELAWARE":"DE","FLORIDA":"FL","GEORGIA":"GA",
+        "HAWAII":"HI","IDAHO":"ID","ILLINOIS":"IL","INDIANA":"IN","IOWA":"IA","KANSAS":"KS",
+        "KENTUCKY":"KY","LOUISIANA":"LA","MAINE":"ME","MARYLAND":"MD","MASSACHUSETTS":"MA",
+        "MICHIGAN":"MI","MINNESOTA":"MN","MISSISSIPPI":"MS","MISSOURI":"MO","MONTANA":"MT",
+        "NEBRASKA":"NE","NEVADA":"NV","NEW HAMPSHIRE":"NH","NEW JERSEY":"NJ","NEW MEXICO":"NM",
+        "NEW YORK":"NY","NORTH CAROLINA":"NC","NORTH DAKOTA":"ND","OHIO":"OH","OKLAHOMA":"OK",
+        "OREGON":"OR","PENNSYLVANIA":"PA","RHODE ISLAND":"RI","SOUTH CAROLINA":"SC",
+        "SOUTH DAKOTA":"SD","TENNESSEE":"TN","TEXAS":"TX","UTAH":"UT","VERMONT":"VT",
+        "VIRGINIA":"VA","WASHINGTON":"WA","WEST VIRGINIA":"WV","WISCONSIN":"WI","WYOMING":"WY",
+    }
+    state_names = "|".join(sorted((re.escape(x) for x in states), key=len, reverse=True))
+    state_codes = "|".join(sorted(states.values()))
+    address_text = " ".join((page, str(public_address or "")))
+    city_state_zip = re.compile(
+        rf"\b\d{{1,6}}\s+[A-Za-z0-9.'# -]{{2,80}},\s*[A-Za-z .'-]{{2,48}},\s*(?:{state_names}|{state_codes})\s+\d{{5}}(?:-\d{{4}})?\b",
+        re.I,
+    )
+    if city_state_zip.search(address_text):
         return {"country": "US", "country_name": "United States",
-                "country_verified": True, "country_source": "official_site_us_state_zip"}
-    if re.search(rf",\s*(?:{code_pattern})\s+\d{{5}}(?:-\d{{4}})?\b", text):
-        return {"country": "US", "country_name": "United States",
-                "country_verified": True, "country_source": "official_site_us_state_zip"}
+                "country_verified": True, "country_source": "official_site_city_state_zip"}
 
-    # Target corroboration: a city/state pair from the discovery query must also
-    # appear on the official site. A +1 phone number is only supplementary.
-    pair = re.search(rf"\b([A-Z][A-Za-z .'-]{{2,40}}),\s*({state_pattern})\b", context, re.I)
+    # Context is only corroborative; the exact target city/state must also appear
+    # as a contiguous postal address on the official first-party page.
+    pair = re.search(rf"\b([A-Z][A-Za-z .'-]{2,40}),\s*({state_names})\b", context, re.I)
     if pair:
         city, state = pair.group(1).strip(), pair.group(2).strip()
-        if re.search(rf"\b{re.escape(city)}\b", text, re.I) and re.search(rf"\b{re.escape(state)}\b", text, re.I):
-            phone = bool(re.search(r"(?:\+1[ .-]?)?\(?[2-9]\d{2}\)?[ .-]\d{3}[ .-]\d{4}", text))
+        if re.search(rf"\b{re.escape(city)}\s*,\s*{re.escape(state)}\s+\d{5}(?:-\d{4})?\b", address_text, re.I):
             return {"country": "US", "country_name": "United States",
-                    "country_verified": True,
-                    "country_source": "official_site_city_state_target" + ("_phone_corroborated" if phone else "")}
+                    "country_verified": True, "country_source": "official_site_city_state_zip_target"}
     return {"country": "", "country_name": "", "country_verified": False, "country_source": ""}
 
 def verify_business_country(domain: str, public_address: str) -> dict:

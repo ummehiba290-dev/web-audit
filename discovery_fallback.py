@@ -1,6 +1,7 @@
 """Keyless search-provider rotation. Search results are hints only; scraper.py verifies evidence."""
 from html.parser import HTMLParser
 import re
+import time
 import urllib.parse
 import urllib.request
 from safe_http import safe_urlopen
@@ -129,14 +130,22 @@ def duckduckgo_search_payload(query, timeout=15):
         ("bing", "https://www.bing.com/search?" + urllib.parse.urlencode({"q": query})),
     ]
     failures = []
-    for provider, url in endpoints:
+    for index, (provider, url) in enumerate(endpoints):
         try:
             results = _fetch(provider, url, timeout)
             if results:
                 return {"organic_results": results, "provider": provider}
+            # Empty/HTTP 202/challenge pages are not valid zero-result searches.
+            # Back off before rotating, while keeping the next provider available.
+            if index < len(endpoints) - 1:
+                delay = min(2 ** index, 4)
+                print(f"[SEARCH FALLBACK] {provider} yielded no usable results; rotating after {delay}s.")
+                time.sleep(delay)
         except Exception as exc:
             failures.append(f"{provider}:{type(exc).__name__}")
             print(f"[SEARCH FALLBACK] {provider} unavailable ({type(exc).__name__}); rotating.")
+            if index < len(endpoints) - 1:
+                time.sleep(min(2 ** index, 4))
     detail = ", ".join(failures) if failures else "all responses were challenge/empty"
     print("[SEARCH FALLBACK] All keyless providers exhausted; " + detail + ".")
     return {"organic_results": [], "provider": "none"}

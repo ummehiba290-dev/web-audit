@@ -787,7 +787,7 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
         name = str(names.get("name") or place.get("name") or "").strip()
         locality = str(addr.get("city") or addr.get("town") or addr.get("village") or addr.get("municipality") or "").strip()
         road = str(addr.get("road") or addr.get("pedestrian") or "").strip()
-        if str(addr.get("country_code") or "").upper() != code or not name or not locality:
+        if not name or not locality:
             continue
         public_address = ", ".join(x for x in (
             " ".join(x for x in (str(addr.get("house_number") or ""), road) if x),
@@ -801,6 +801,22 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
         base_url = website if website.startswith(("http://", "https://")) else "https://" + website
         if urllib.parse.urlsplit(base_url).scheme not in {"http", "https"}:
             continue
+        osm_country_verified = str(addr.get("country_code") or "").casefold() == code.casefold()
+        try:
+            official_page = html.unescape(_fetch_text(base_url, timeout=7))
+        except Exception:
+            official_page = ""
+        secondary_country = verify_us_secondary_evidence(
+            domain, official_page, public_address,
+            f"{locality}, {addr.get('state') or ''} {category}",
+        ) if official_page else {"country_verified": False}
+        if not osm_country_verified and not secondary_country.get("country_verified"):
+            print(f"[NOMINATIM] Holding {domain}: neither OSM country_code nor first-party US postal evidence verified.")
+            continue
+        country_source = (
+            "openstreetmap_nominatim_poi_address" if osm_country_verified
+            else secondary_country.get("country_source", "official_site_us_postal_address")
+        )
         seen_domains.add(domain)
         _country, subscriber_type = _country_and_subscriber_type_from_site(base_url)
         # A named local-business POI with its own official website is a commercial SMB lead;
@@ -821,7 +837,7 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
                 "email_mx_verified": True, "email_verification_method": "syntax_and_dns_mx",
                 "mailbox_existence_confirmed": False,
                 "country": code, "country_code": code, "country_name": country_name,
-                "country_verified": True, "country_source": "openstreetmap_nominatim_poi_address",
+                "country_verified": True, "country_source": country_source,
                 "public_business_address": public_address[:500],
                 "public_business_address_source_url": (
                     "https://www.openstreetmap.org/" + str(place.get("osm_type", "node"))
