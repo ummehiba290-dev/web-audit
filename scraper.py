@@ -591,7 +591,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                         and email_source["source_type"] == "public_contact_page"
                     )
                 })
-                break
+            break
     LAST_DISCOVERY_HOLD_REASONS.update({
         key: LAST_DISCOVERY_HOLD_REASONS.get(key, 0) + value
         for key, value in hold_reason_counts.items()
