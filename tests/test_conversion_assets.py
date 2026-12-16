@@ -51,7 +51,7 @@ class TestConversionUpgradeAssets(unittest.TestCase):
 
     def test_lost_money_prompt_never_invents_revenue_loss(self):
         source = (ROOT / "strategist.py").read_text(encoding="utf-8")
-        self.assertIn("lost enquiries", source.lower())
+        self.assertIn("missed enquiries", source.lower())
         self.assertIn("loss is not quantified", source.lower())
         self.assertIn("Never invent '$X per day'", source)
         self.assertIn("Business postal address:", source)
