@@ -31,6 +31,9 @@ def schedule_followups(lead: dict, sent_at: str) -> int:
         raise ValueError("A valid confirmed first-contact sent_at timestamp is required")
     if lead.get("status") != "PITCHED":
         raise ValueError("Follow-ups can only be scheduled after a confirmed first-contact send")
+    lead.setdefault("follow_up_1_sent", False)
+    lead.setdefault("follow_up_2_sent", False)
+    lead.setdefault("last_follow_up_date", "")
     lead["followups"] = [{
         "step": "INITIAL_AUDIT_PITCH",
         "label": "Day 1: Initial Measured Audit Findings Pitch",
@@ -57,6 +60,12 @@ def due_followups(lead: dict, now: datetime | None = None) -> list:
     due = []
     for item in lead.get("followups", []):
         if not isinstance(item, dict) or item.get("status") != "PENDING":
+            continue
+        if item.get("step") == "CORE_WEB_VITALS" and lead.get("follow_up_1_sent"):
+            item.update({"status": "CANCELLED", "cancel_reason": "Day 3 follow-up already sent"})
+            continue
+        if item.get("step") == "FINAL_BREAKUP" and lead.get("follow_up_2_sent"):
+            item.update({"status": "CANCELLED", "cancel_reason": "Day 7 follow-up already sent"})
             continue
         try:
             due_at = datetime.fromisoformat(str(item.get("due_at", "")).replace("Z", "+00:00"))

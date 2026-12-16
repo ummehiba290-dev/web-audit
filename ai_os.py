@@ -627,14 +627,20 @@ def dispatch_due_followups(
             if remaining <= 0:
                 break
             step = item.get("step")
+            snapshot = lead.get("audit_snapshot") if isinstance(lead.get("audit_snapshot"), dict) else {}
+            finding = ""
+            if isinstance(snapshot.get("ttfb_ms"), (int, float)):
+                finding = f"Our earlier public-page check recorded a server response of {snapshot['ttfb_ms']} ms. That is a technical indicator, not a measured revenue-loss figure. "
+            elif snapshot.get("has_mobile_viewport") is False:
+                finding = "Our earlier public-page check did not detect a mobile viewport setting. "
             if step == "CORE_WEB_VITALS":
-                subject = "Technical follow-up: " + str(lead.get("domain", "your website"))
-                message = ("Hello " + str(lead.get("business_name", "team")) + ",\n\n"
-                    "Following up on the limited public-page checks shared earlier. Core Web Vitals require field data or a dedicated lab run; no LCP, INP, or CLS result is being claimed. AuditOS offers the $199 Core Speed & Technical SEO Fix and the $499 Growth Suite. Which would be more relevant?\n\n")
+                subject = "Quick follow-up on your website speed report"
+                message = ("Hello " + str(lead.get("business_name", "team")) + ",\n\n" + finding +
+                    "Just checking whether improving the website experience and reducing missed enquiries is a current priority. We can outline the $199 Core Speed & Technical SEO Fix, with the $499 Growth Suite as a broader option. Would you like the $199 scope?\n\n")
             elif step == "FINAL_BREAKUP":
-                subject = "Closing the loop: " + str(lead.get("domain", "your website"))
+                subject = "Closing your website audit ticket"
                 message = ("Hello " + str(lead.get("business_name", "team")) + ",\n\n"
-                    "This is my final follow-up. AuditOS offers the $199 Core Speed & Technical SEO Fix and the $499 Growth Suite. I will close our outreach record after this note; no action is needed if this is not a current priority.\n\n")
+                    "This is my final note about the website review. If improving the experience and making it easier for visitors to enquire is on your list, we can still outline the $199 Core Speed & Technical SEO Fix or $499 Growth Suite. I will close this outreach record after this message; no reply is needed if it is not a fit.\n\n")
             else:
                 item.update({"status": "CANCELLED", "cancel_reason": "Unknown cadence step"})
                 cancelled += 1
@@ -664,12 +670,19 @@ def dispatch_due_followups(
             attempt["sent_at"] = now.isoformat()
             attempt["message_id"] = str(getattr(commander, "last_message_id", "") or "")
             item.update({"status": "SENT", "sent_at": now.isoformat()})
+            if step == "CORE_WEB_VITALS":
+                lead["follow_up_1_sent"] = True
+            elif step == "FINAL_BREAKUP":
+                lead["follow_up_2_sent"] = True
+            lead["last_follow_up_date"] = now.isoformat()
             remaining -= 1
             sent += 1
             if step == "FINAL_BREAKUP":
                 lead["status"] = "ARCHIVED"
                 lead["archived_at"] = now.isoformat()
                 cancelled += cancel_pending_followups(lead, "FINAL_NOTICE_SENT")
+            # Never send both cadence touches to the same prospect in one cycle.
+            break
     return {"sent": sent, "cancelled": cancelled}
 
 
