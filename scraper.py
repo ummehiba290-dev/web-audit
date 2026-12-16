@@ -421,21 +421,27 @@ def refresh_us_prospect_evidence(lead: dict) -> dict:
             evidence.update(secondary)
             evidence["country_code"] = "US"
             evidence["country_tld_hint_only"] = False
-    if evidence.get("country_verified") and str(evidence.get("country", "")).upper() in {"US", "USA", "UNITED STATES"}:
+    us_postal_verified = bool(
+        evidence.get("country_verified")
+        and str(evidence.get("country", "")).upper() in {"US", "USA", "UNITED STATES"}
+        and public_address
+    )
+    if us_postal_verified:
         lead.update({
-            "country": "US", "country_code": "US", "country_name": "United States",
-            "country_verified": True, "country_source": evidence.get("country_source", ""),
+            "country": "US", "country_code": "us", "country_name": "United States",
+            "country_verified": True, "postal_verified": True,
+            "country_source": evidence.get("country_source", ""),
             "country_evidence": {**(lead.get("country_evidence") if isinstance(lead.get("country_evidence"), dict) else {}), **evidence},
             "public_business_address": public_address,
         })
+    else:
+        lead.update({"country_code": "", "country_verified": False, "postal_verified": False})
     email_addr = str(lead.get("email") or "").strip().lower()
     email_domain = email_addr.rsplit("@", 1)[1] if "@" in email_addr else ""
     own_domain = bool(email_domain and is_business_email_for_domain(email_addr, domain))
     mx_verified = bool(own_domain and is_valid_email_and_mx(email_addr, check_dns=True))
-    if mx_verified:
-        lead["mx_verified"] = True
-    else:
-        lead["mx_verified"] = False
+    lead["mx_verified"] = mx_verified
+    lead["email_mx_verified"] = mx_verified
 
     schema_types = set()
     scripts = re.findall(
@@ -463,7 +469,8 @@ def refresh_us_prospect_evidence(lead: dict) -> dict:
     source_domain = extract_actual_domain(source_url) if source_url else ""
     published_on_site = bool(source_domain and _registrable_domain(source_domain) == _registrable_domain(domain))
     commercial_verified = bool(
-        lead.get("country_verified") is True and str(lead.get("country_code", "")).upper() == "US"
+        lead.get("country_verified") is True and lead.get("postal_verified") is True
+        and str(lead.get("country_code", "")).upper() == "US"
         and commercial_type and own_domain and mx_verified and published_on_site
     )
     if commercial_verified:
@@ -686,9 +693,10 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                     ),
                     "city": "",
                     "country": country_evidence["country"],
-                    "country_code": country_evidence["country"],
+                    "country_code": str(country_evidence["country"] or "").lower(),
                     "country_name": country_evidence["country_name"],
                     "country_verified": country_evidence["country_verified"],
+                    "postal_verified": bool(country_evidence["country_verified"]),
                     "country_source": country_evidence["country_source"],
                     "country_tld_hint": country_evidence["country_tld_hint"],
                     "country_tld_hint_only": country_evidence["country_tld_hint_only"],
@@ -819,6 +827,13 @@ def _discover_overpass_website_leads(city, category, limit):
         # Crawl first so postal evidence on /contact and /about pages is available
         # before the qualification gate; city/state hints alone never qualify a lead.
         contacts = crawl_domain_contacts(base_url)
+        funnel = LAST_CANDIDATE_FUNNEL
+        for key in ("searched", "domains_crawled", "emails_found", "mx_passed",
+                    "country_verified", "duplicates", "verified_ready"):
+            funnel[key] = int(funnel.get(key, 0) or 0)
+        funnel.setdefault("outcomes", {})
+        funnel["searched"] += 1
+        funnel["domains_crawled"] += 1
         page_fields = _first_party_us_postal_fields(page)
         contact_postal = next((item for item in contacts
                                if item.get("address") and item.get("city")
@@ -836,13 +851,18 @@ def _discover_overpass_website_leads(city, category, limit):
         ) if (page_postal or contact_postal_complete or osm_postal) else {"country_verified": False}
         if not postal.get("country_verified"):
             print(f"[OVERPASS] Holding {domain}: US postal evidence not verified.")
+            funnel["outcomes"]["COUNTRY_HELD"] = int(funnel["outcomes"].get("COUNTRY_HELD", 0) or 0) + 1
             continue
+        funnel["country_verified"] += 1
         for source in contacts:
             email = str(source.get("email") or "").strip().lower()
             if not email or email in emails or not is_business_email_for_domain(email, domain):
                 continue
+            funnel["emails_found"] += 1
             if not is_valid_email_and_mx(email, check_dns=True):
+                funnel["outcomes"]["MX_FAIL"] = int(funnel["outcomes"].get("MX_FAIL", 0) or 0) + 1
                 continue
+            funnel["mx_passed"] += 1
             if not postal.get("country_verified"):
                 continue
             emails.add(email)
@@ -851,9 +871,9 @@ def _discover_overpass_website_leads(city, category, limit):
                 "source_url": base_url, "email_source_url": source.get("source_url", base_url),
                 "email_source_type": source.get("source_type", "public_website"),
                 "public_contact_page_evidence": source.get("source_type") == "public_contact_page",
-                "email_mx_verified": True, "email_verification_method": "syntax_and_dns_mx",
-                "mailbox_existence_confirmed": False, "country": "US", "country_code": "US",
-                "country_name": "United States", "country_verified": True,
+                "mx_verified": True, "email_mx_verified": True, "email_verification_method": "syntax_and_dns_mx",
+                "mailbox_existence_confirmed": False, "country": "US", "country_code": "us",
+                "country_name": "United States", "country_verified": True, "postal_verified": True,
                 "country_source": postal.get("country_source", "verified_us_postal_address"),
                 "public_business_address": postal_text[:500], "public_business_address_source_url": base_url,
                 "subscriber_type": "corporate",
@@ -862,6 +882,10 @@ def _discover_overpass_website_leads(city, category, limit):
                 "is_verified_b2b": source.get("source_type") == "public_contact_page",
                 "status": "VERIFIED_READY", "candidate_outcome": "VERIFIED_READY",
             })
+            funnel["verified_ready"] += 1
+            outcomes = funnel.setdefault("outcomes", {})
+            outcomes["VERIFIED_READY"] = int(outcomes.get("VERIFIED_READY", 0) or 0) + 1
+            print(f"[OVERPASS CANDIDATE] {domain} | MX_PASS | POSTAL_PASS | VERIFIED_READY")
             break
     print(f"[OVERPASS] {city} {category}: {len(leads)} candidates passed DNS MX and US postal gates.")
     return leads[:limit]
@@ -1200,10 +1224,16 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
                 "source_url": base_url, "email_source_url": source["source_url"],
                 "email_source_type": source["source_type"],
                 "public_contact_page_evidence": source["source_type"] == "public_contact_page",
-                "email_mx_verified": True, "email_verification_method": "syntax_and_dns_mx",
+                "mx_verified": True, "email_mx_verified": True,
+                "email_verification_method": "syntax_and_dns_mx",
                 "mailbox_existence_confirmed": False,
-                "country": code, "country_code": code, "country_name": country_name,
-                "country_verified": True, "country_source": country_source,
+                "country": code, "country_code": str(code).lower(), "country_name": country_name,
+                "country_verified": True,
+                "postal_verified": bool(
+                    secondary_country.get("postal_verified") is True
+                    or (osm_country_verified and road and re.fullmatch(r"\d{5}(?:-\d{4})?", str(addr.get("postcode") or "").strip()))
+                ),
+                "country_source": country_source,
                 "public_business_address": public_address[:500],
                 "public_business_address_source_url": (
                     "https://www.openstreetmap.org/" + str(place.get("osm_type", "node"))

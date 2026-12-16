@@ -98,7 +98,7 @@ class TestScraperPublicEvidence(unittest.TestCase):
         self.assertTrue(result["country_verified"])
         self.assertTrue(result["mx_verified"])
         self.assertTrue(result["subscriber_verified"])
-        self.assertEqual(lead["country_code"], "US")
+        self.assertEqual(lead["country_code"], "us")
         self.assertEqual(lead["subscriber_type"], "corporate")
 
     @patch.object(scraper, "is_valid_email_and_mx", return_value=False)

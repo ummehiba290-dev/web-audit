@@ -44,8 +44,8 @@ class TestHunterPullRequestSmoke(unittest.TestCase):
                 "business_name": name, "domain": domain,
                 "email": "office@" + domain,
                 "country": "US", "country_code": "US",
-                "country_verified": True, "email_mx_verified": True,
-                "status": "VERIFIED_READY",
+                "country_verified": True, "postal_verified": True,
+                "email_mx_verified": True, "status": "VERIFIED_READY",
             }
             self.assertTrue(is_dispatch_ready_us_discovery_candidate(candidate))
             print(f"[HUNTER DRY-RUN] {name} | country=US VERIFIED | DNS MX=PASS (fixture) | VERIFIED_READY | NO SEND")

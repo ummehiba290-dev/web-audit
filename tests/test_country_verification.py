@@ -159,6 +159,8 @@ class TestCountryVerification(unittest.TestCase):
         result = cv.verify_us_secondary_evidence("example.com", page)
         self.assertTrue(result["country_verified"])
         self.assertEqual(result["country_source"], "official_site_city_state_zip")
+        self.assertTrue(result["postal_verified"])
+        self.assertEqual(result["country_code"], "us")
 
     def test_us_phone_alone_does_not_verify_country(self):
         page = "<footer>Call (713) 555-0123</footer>"
