@@ -73,15 +73,15 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
     else:
         plain_finding = "We have not verified a specific fault or quantified lost revenue, so I will not guess at a dollar figure. "
     body = (
-        f"Hello {biz_name} team,\\n\\n"
+        f"Hello {biz_name} team,\n\n"
         f"{plain_finding}"
-        "When a website is slow or difficult to use, some visitors may leave before contacting the business. That can mean missed enquiries, but the financial impact depends on your traffic, conversion rate and average customer value. We can review measured issues without promising an unverified revenue number.\\n\\n"
-        "The $199 Core Speed & Technical SEO Fix is the low-friction starting point; the $499 Growth Suite covers broader improvements. Would you like us to outline the $199 scope?\\n\\n"
-        f"AuditOS: {auditos_url}\\n"
-        f"Run a pre-filled website scan: {prefilled_audit_url}\\n\\n"
-        "This email is a business solicitation/advertisement.\\n"
-        f"Business postal address: {postal_address}\\n"
-        f"{canonical_email}\\n"
+        "When a website is slow or difficult to use, some visitors may leave before contacting the business. That can mean missed enquiries, but the financial impact depends on your traffic, conversion rate and average customer value. We can review measured issues without promising an unverified revenue number.\n\n"
+        "The $199 Core Speed & Technical SEO Fix is the low-friction starting point; the $499 Growth Suite covers broader improvements. Would you like us to outline the $199 scope?\n\n"
+        f"AuditOS: {auditos_url}\n"
+        f"Run a pre-filled website scan: {prefilled_audit_url}\n\n"
+        "This email is a business solicitation/advertisement.\n"
+        f"Business postal address: {postal_address}\n"
+        f"{canonical_email}\n"
         "If this is not relevant, reply STOP and we will not contact you again."
     )
 
@@ -93,7 +93,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         "The first two sentences must avoid technical jargon. Lead with verified business impact, not acronyms or raw metrics. Use urgency without fabricated countdowns or pressure. "
         "Offer only $199 Core Speed & Technical SEO Fix and $499 Growth Suite. End with one low-friction CTA asking whether the prospect wants the $199 scope. "
         "Reference the exact business name and domain, mention both exact packages and prices, contain no URLs, email/postal addresses, phone numbers or WhatsApp references, and stay under 110 words. "
-        f"Business name: {biz_name}\\nWebsite: {domain}\\nMeasured findings: {findings}\\n"
+        f"Business name: {biz_name}\nWebsite: {domain}\nMeasured findings: {findings}\n"
         f"Available evidence: traffic={audit.get('monthly_visits', '')}; conversion_rate={audit.get('conversion_rate', '')}; average_customer_value={audit.get('average_customer_value', '')}; currency={audit.get('currency', '')}"
     )
     try:
