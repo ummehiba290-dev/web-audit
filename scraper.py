@@ -440,7 +440,6 @@ def discover_verified_leads(query: str = "small businesses needing web developme
         )},
     }
     hold_reason_counts = {"no_official_email": 0, "mx_missing": 0, "country_unverified": 0}
-    LAST_DISCOVERY_HOLD_REASONS.clear()
     for search_query in queries:
         if len(results) >= limit or len(seen_domains) >= MAX_DOMAIN_CANDIDATES:
             break
@@ -591,7 +590,6 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                         and email_source["source_type"] == "public_contact_page"
                     )
                 })
-            break
     LAST_DISCOVERY_HOLD_REASONS.update({
         key: LAST_DISCOVERY_HOLD_REASONS.get(key, 0) + value
         for key, value in hold_reason_counts.items()
