@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 import discovery_fallback
 import scraper
+import ai_os
 
 
 class FakeResponse:
@@ -76,6 +77,15 @@ class TestScraperResilience(unittest.TestCase):
         self.assertEqual(results[0]["candidate_outcome"], "VERIFIED_READY")
         self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["verified_ready"], 1)
         self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["outcomes"]["VERIFIED_READY"], 1)
+        queue = ai_os.merge_discovered_prospects([], results)
+        self.assertEqual(len(queue), 1)
+        self.assertEqual(queue[0]["status"], "VERIFIED_READY")
+        known_domains = set()
+        newly_discovered = [
+            item["domain"] for item in queue
+            if item["domain"] not in known_domains
+        ]
+        self.assertEqual(len(newly_discovered), 1)
 
 
 if __name__ == "__main__":
