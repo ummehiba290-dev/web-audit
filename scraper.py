@@ -441,7 +441,6 @@ def discover_verified_leads(query: str = "small businesses needing web developme
     }
     hold_reason_counts = {"no_official_email": 0, "mx_missing": 0, "country_unverified": 0}
     LAST_DISCOVERY_HOLD_REASONS.clear()
-    LAST_CANDIDATE_FUNNEL.clear()
     for search_query in queries:
         if len(results) >= limit or len(seen_domains) >= MAX_DOMAIN_CANDIDATES:
             break
@@ -593,13 +592,16 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                     )
                 })
                 break
-    LAST_DISCOVERY_HOLD_REASONS.update(hold_reason_counts)
-    LAST_CANDIDATE_FUNNEL.update(funnel)
+    LAST_DISCOVERY_HOLD_REASONS.update({
+        key: LAST_DISCOVERY_HOLD_REASONS.get(key, 0) + value
+        for key, value in hold_reason_counts.items()
+    })
+    for key in ("searched", "domains_crawled", "emails_found", "mx_passed", "country_verified", "duplicates", "verified_ready"):
+        LAST_CANDIDATE_FUNNEL[key] = int(LAST_CANDIDATE_FUNNEL.get(key, 0) or 0) + int(funnel.get(key, 0) or 0)
+    outcomes = LAST_CANDIDATE_FUNNEL.setdefault("outcomes", {})
+    for key, value in funnel["outcomes"].items():
+        outcomes[key] = int(outcomes.get(key, 0) or 0) + int(value or 0)
     print("[LEAD HOLD REASONS] " + json.dumps(hold_reason_counts, sort_keys=True))
-    print("[HUNTER FUNNEL SUMMARY]")
-    print("| Searched | Domains Crawled | Emails Found | MX Passed | Country Verified | Duplicates | VERIFIED_READY |")
-    print("|---:|---:|---:|---:|---:|---:|---:|")
-    print("| {searched} | {domains_crawled} | {emails_found} | {mx_passed} | {country_verified} | {duplicates} | {verified_ready} |".format(**funnel))
     return results[:limit]
 
 
