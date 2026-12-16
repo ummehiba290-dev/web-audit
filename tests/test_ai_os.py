@@ -264,3 +264,25 @@ class TestOverpassCrmEvidenceNormalization(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestHunterIngestOnlyDispatchIsolation(unittest.TestCase):
+    def test_hunter_ingest_only_disables_dispatch_even_when_audit_mode_is_false(self):
+        from unittest.mock import patch
+        commander = type("Commander", (), {"audit_mode": False})()
+        with patch.dict("os.environ", {"HUNTER_INGEST_ONLY": "true"}):
+            self.assertTrue(ai_os.hunter_ingest_only_enabled())
+            self.assertFalse(ai_os.live_dispatch_enabled(commander))
+
+    def test_production_sales_cycle_can_dispatch_when_hunter_flag_is_absent(self):
+        from unittest.mock import patch
+        commander = type("Commander", (), {"audit_mode": False})()
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertFalse(ai_os.hunter_ingest_only_enabled())
+            self.assertTrue(ai_os.live_dispatch_enabled(commander))
+
+    def test_audit_mode_never_dispatches(self):
+        from unittest.mock import patch
+        commander = type("Commander", (), {"audit_mode": True})()
+        with patch.dict("os.environ", {"HUNTER_INGEST_ONLY": "false"}):
+            self.assertFalse(ai_os.live_dispatch_enabled(commander))
