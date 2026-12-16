@@ -281,3 +281,55 @@ class TestRun163Regressions(unittest.TestCase):
         self.assertEqual(contacts[0]["state"], "TX")
         self.assertEqual(contacts[0]["postcode"], "77002")
         self.assertEqual(contacts[0]["country_code"], "us")
+
+
+class TestOverpassWebsiteFirst(unittest.TestCase):
+    def setUp(self):
+        scraper._CYCLE_CRAWLED_DOMAINS.clear()
+
+    def test_overpass_json_website_to_crawl_mx_postal_verified_ready(self):
+        import json
+        class Response:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def read(self, size=-1):
+                return json.dumps({"elements": [{
+                    "type": "node", "id": 88001,
+                    "tags": {
+                        "name": "Houston Family Dental",
+                        "amenity": "dentist",
+                        "website": "https://houstonfamilydental.test",
+                        "addr:housenumber": "1200", "addr:street": "Main St",
+                        "addr:city": "Houston", "addr:state": "Texas",
+                        "addr:postcode": "77002"
+                    }
+                }]}).encode()
+        with patch.object(scraper, "safe_urlopen", return_value=Response()), \
+             patch.object(scraper, "_fetch_text", return_value='<script type="application/ld+json">{"@type":"Dentist","address":{"@type":"PostalAddress","streetAddress":"1200 Main St","addressLocality":"Houston","addressRegion":"TX","postalCode":"77002","addressCountry":"US"}}</script>'), \
+             patch.object(scraper, "crawl_domain_contacts", return_value=[{
+                 "email": "office@houstonfamilydental.test",
+                 "source_url": "https://houstonfamilydental.test/contact",
+                 "source_type": "public_contact_page"
+             }]) as crawl, \
+             patch.object(scraper, "is_valid_email_and_mx", return_value=True) as mx, \
+             patch.object(scraper, "verify_us_secondary_evidence", return_value={
+                 "country_verified": True, "country_source": "verified_us_postal_address"
+             }):
+            leads = scraper.discover_osm_b2b_leads(limit=2)
+        self.assertEqual(len(leads), 1)
+        self.assertEqual(leads[0]["domain"], "houstonfamilydental.test")
+        self.assertEqual(leads[0]["status"], "VERIFIED_READY")
+        self.assertTrue(leads[0]["country_verified"])
+        self.assertTrue(leads[0]["email_mx_verified"])
+        crawl.assert_called_once_with("https://houstonfamilydental.test")
+        mx.assert_called_once_with("office@houstonfamilydental.test", check_dns=True)
+
+    def test_overpass_parser_requires_website_and_business_name(self):
+        parsed = scraper._overpass_elements({"elements": [
+            {"tags": {"name": "Dental Office", "website": "https://dental.test"}},
+            {"tags": {"name": "No website"}},
+            {"tags": {"website": "https://noname.test"}},
+        ]})
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0][2], "https://dental.test")
