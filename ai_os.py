@@ -701,11 +701,25 @@ def run_agency_cycle() -> Dict[str, Any]:
             return discover_with_fallback(
                 lambda: discover_verified_leads(
                     query=query, limit=10, use_serpapi=paid,
-                    known_emails=existing_emails, known_domains=existing_domains,
+                    known_emails=existing_emails | {
+                        str(item.get("email", "")).strip().lower()
+                        for item in prospect_pool if isinstance(item, dict) and item.get("email")
+                    },
+                    known_domains=existing_domains | {
+                        str(item.get("domain", "")).strip().lower()
+                        for item in prospect_pool if isinstance(item, dict) and item.get("domain")
+                    },
                 ),
                 lambda: discover_verified_leads(
                     query=query, limit=10, use_serpapi=False,
-                    known_emails=existing_emails, known_domains=existing_domains,
+                    known_emails=existing_emails | {
+                        str(item.get("email", "")).strip().lower()
+                        for item in prospect_pool if isinstance(item, dict) and item.get("email")
+                    },
+                    known_domains=existing_domains | {
+                        str(item.get("domain", "")).strip().lower()
+                        for item in prospect_pool if isinstance(item, dict) and item.get("domain")
+                    },
                 ),
                 supervisor_events,
                 "Hunter",
