@@ -114,5 +114,42 @@ class TestProductionPreflight(unittest.TestCase):
         smtp.send_message.assert_not_called()
 
 
+    @patch("preflight.verify_discord_webhook", return_value=True)
+    @patch("preflight.generate_text", return_value='{"subject":"Preflight","body":"Structured response verified.","tier":"test"}')
+    @patch("preflight.EmailCommander")
+    @patch("preflight.CryptoGuard")
+    @patch.dict("os.environ", {
+        "AUDIT_MODE":"true",
+        "ENABLE_AUTONOMOUS_OUTREACH":"false",
+        "CRM_ENCRYPTION_KEY":"test-key",
+        "GMAIL_USER":"audit@example.com",
+        "GMAIL_APP_PASSWORD":"test",
+        "BUSINESS_POSTAL_ADDRESS_VERIFIED":"true",
+        "OUTREACH_APPROVED_COUNTRIES":"US",
+    })
+    def test_full_no_send_preflight_passes_and_reads_nine_ready_crm_records(
+        self, crypto_cls, commander_cls, generate, discord
+    ):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        crypto_cls.return_value.load_crm_state.return_value = {
+            "prospect_pool": [
+                {"status":"VERIFIED_READY", "crm_qualification_status":"VERIFIED_READY"}
+                for _ in range(9)
+            ],
+            "leads": [],
+        }
+        commander_cls.return_value.verify_connectivity.return_value = True
+        output = StringIO()
+        with redirect_stdout(output):
+            result = preflight.main()
+        self.assertEqual(result, 0)
+        commander_cls.assert_called_once_with(audit_mode=True)
+        commander_cls.return_value.verify_connectivity.assert_called_once()
+        self.assertIn("VERIFIED_READY records readable=9", output.getvalue())
+        self.assertIn("No-send verification mode: read-only preflight", output.getvalue())
+        self.assertNotIn("LIVE EMAIL SENT", output.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
