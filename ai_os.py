@@ -711,7 +711,12 @@ def run_agency_cycle() -> Dict[str, Any]:
     if "press@roofingcontractors.org" not in {str(x).strip().lower() for x in suppression}:
         suppression.append("press@roofingcontractors.org")
     if hunter_ingest_only:
-        inbound_stats = {"replies_processed": 0, "duplicates_skipped": 0}
+        inbound_stats = {
+            "replies_processed": 0,
+            "duplicates_skipped": 0,
+            "auto_replies_sent": 0,
+            "bounces_processed": 0,
+        }
         followup_stats = {"sent": 0, "cancelled": 0}
     else:
         inbound_stats = process_inbound_replies(commander, crm_state)
