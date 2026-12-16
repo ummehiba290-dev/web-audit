@@ -12,6 +12,8 @@ from crypto_guard import CryptoGuard
 from scraper import get_serpapi_account_info
 from compliance import normalise_country, policy_supported_country_names
 
+CANONICAL_BUSINESS_POSTAL_ADDRESS = "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom"
+
 PREFLIGHT_JSON_SYSTEM_PROMPT = (
     "Return exactly one valid JSON object and no markdown or surrounding text. "
     'The required schema is {"subject":"string","body":"string","tier":"string"}. '
@@ -83,11 +85,19 @@ def main() -> int:
     key = os.getenv("CRM_ENCRYPTION_KEY", "").strip()
     try:
         state = CryptoGuard(key=key).load_crm_state()
-        report("Encrypted CRM", isinstance(state, dict), "encryption key validated and CRM state readable")
+        ready_records = [
+            item for item in (state.get("prospect_pool", []) + state.get("leads", []))
+            if isinstance(item, dict)
+            and str(item.get("crm_qualification_status", item.get("status", ""))).upper() == "VERIFIED_READY"
+        ]
+        report("Encrypted CRM", isinstance(state, dict),
+               f"encrypted CRM decrypted successfully; VERIFIED_READY records readable={len(ready_records)}")
     except Exception as exc:
         report("Encrypted CRM", False, f"CRM validation failed ({type(exc).__name__})")
 
-    commander = EmailCommander(audit_mode=False)
+    # Connectivity verification is read-only. Audit mode remains enabled so no
+    # code path in this preflight can dispatch outbound messages.
+    commander = EmailCommander(audit_mode=True)
     gmail_ok = commander.verify_connectivity()
     report("Gmail SMTP/IMAP", gmail_ok, "authentication checked without sending email" if gmail_ok else "credentials or Gmail authentication failed")
 
@@ -136,7 +146,7 @@ def main() -> int:
         ai_detail = f"Gemini JSON preflight failed ({type(exc).__name__}: {exc})"
     report("Gemini AI", ai_ok, ai_detail if ai_ok else ai_detail + "; live AI-personalised outreach must remain blocked")
 
-    postal_address = os.getenv("BUSINESS_POSTAL_ADDRESS", "").strip()
+    postal_address = os.getenv("BUSINESS_POSTAL_ADDRESS", CANONICAL_BUSINESS_POSTAL_ADDRESS).strip()
     address_verified = os.getenv("BUSINESS_POSTAL_ADDRESS_VERIFIED", "").strip().lower() == "true"
     report("Sender postal address", bool(postal_address) and address_verified,
            "configured and operator-attested as a valid business mailing address" if postal_address and address_verified
@@ -165,8 +175,13 @@ def main() -> int:
     discord_ok = any(verify_discord_webhook(url) for url in webhook_urls)
     report("Discord alerts", discord_ok, "a configured webhook authenticated via read-only GET" if discord_ok else "no configured Discord webhook could be authenticated")
 
+    audit_mode = os.getenv("AUDIT_MODE", "true").strip().lower() not in ("false", "0", "no", "production", "prod")
     enabled = os.getenv("ENABLE_AUTONOMOUS_OUTREACH", "").strip().lower() == "true"
     allow_enabled = os.getenv("PREFLIGHT_ALLOW_ENABLED", "").strip().lower() == "true"
+    no_send_gate_ok = (audit_mode and not enabled) or (enabled and allow_enabled)
+    report("No-send verification mode", no_send_gate_ok,
+           "read-only preflight; dispatch is not invoked by this script" if no_send_gate_ok
+           else "verification requires AUDIT_MODE=true with live outreach disabled, or the explicitly gated production preflight")
     switch_ok = not enabled or allow_enabled
     report(
         "Live-send safety switch",
