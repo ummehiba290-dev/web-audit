@@ -48,6 +48,35 @@ class TestScraperResilience(unittest.TestCase):
         self.assertFalse(scraper.verify_lead_email("office@clinic.example", check_mx=True))
         mocked_mx.assert_called_once_with("office@clinic.example", check_dns=True)
 
+    @patch.object(scraper, "_email_sources_from_site", return_value=[
+        {"email": "office@houstondental.example", "source_url": "https://houstondental.example/contact",
+         "source_type": "public_contact_page"}
+    ])
+    @patch.object(scraper, "is_valid_email_and_mx", return_value=True)
+    @patch.object(scraper, "verify_business_country", return_value={
+        "country": "US", "country_name": "United States", "country_verified": True,
+        "country_source": "openstreetmap_nominatim_business_address",
+        "country_tld_hint": "", "country_tld_hint_only": False,
+    })
+    @patch.object(scraper, "_public_postal_address_from_site", return_value="1200 Main St, Houston, TX 77002, US")
+    @patch.object(scraper, "_country_and_subscriber_type_from_site", return_value=("US", "corporate"))
+    @patch.object(scraper, "duckduckgo_search_payload")
+    def test_verified_us_candidate_is_reported_and_returned_as_verified_ready(
+        self, search, _site_type, _address, _country, _mx, _emails
+    ):
+        search.return_value = {"organic_results": [{
+            "link": "https://houstondental.example", "title": "Houston Dental Clinic",
+            "snippet": "Independent dentist",
+        }]}
+        results = scraper.discover_verified_leads(
+            query="dentist Houston TX", limit=5, use_serpapi=False
+        )
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["status"], "VERIFIED_READY")
+        self.assertEqual(results[0]["candidate_outcome"], "VERIFIED_READY")
+        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["verified_ready"], 1)
+        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["outcomes"]["VERIFIED_READY"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
