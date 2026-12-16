@@ -345,7 +345,7 @@ class TestOverpassWebsiteFirst(unittest.TestCase):
                         "addr:postcode": "77002"
                     }
                 }]}).encode()
-        with patch.object(scraper, "safe_urlopen", return_value=Response()), \
+        with patch.object(scraper, "safe_urlopen", return_value=Response()) as mocked_open, \
              patch.object(scraper, "_fetch_text", return_value='<script type="application/ld+json">{"@type":"Dentist","address":{"@type":"PostalAddress","streetAddress":"1200 Main St","addressLocality":"Houston","addressRegion":"TX","postalCode":"77002","addressCountry":"US"}}</script>'), \
              patch.object(scraper, "crawl_domain_contacts", return_value=[{
                  "email": "office@houstonfamilydental.test",
@@ -356,7 +356,7 @@ class TestOverpassWebsiteFirst(unittest.TestCase):
              patch.object(scraper, "verify_us_secondary_evidence", return_value={
                  "country_verified": True, "country_source": "verified_us_postal_address"
              }):
-            leads = scraper.discover_osm_b2b_leads(limit=2)
+            leads = scraper._discover_overpass_website_leads("Houston, Texas", "dentist", 2)
         self.assertEqual(len(leads), 1)
         self.assertEqual(leads[0]["domain"], "houstonfamilydental.test")
         self.assertEqual(leads[0]["status"], "VERIFIED_READY")
