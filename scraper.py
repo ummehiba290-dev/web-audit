@@ -138,9 +138,9 @@ def unwrap_search_result_url(url_or_redirect: str, _depth: int = 0) -> str:
         host = (parsed.hostname or "").lower().rstrip(".")
         params = urllib.parse.parse_qs(parsed.query)
         target = ""
-        if host.endswith("duckduckgo.com") and parsed.path.startswith("/l/"):
+        if (not host and parsed.path.startswith("/l/")) or (host.endswith("duckduckgo.com") and parsed.path.startswith("/l/")):
             target = next(iter(params.get("uddg", [])), "")
-        elif host.endswith("bing.com") and (parsed.path.startswith("/ck/a") or parsed.path.startswith("/aclick")):
+        elif (not host and (parsed.path.startswith("/ck/a") or parsed.path.startswith("/aclick"))) or (host.endswith("bing.com") and (parsed.path.startswith("/ck/a") or parsed.path.startswith("/aclick"))):
             target = next(iter(params.get("u", []) or params.get("url", [])), "")
             if target.startswith("a1"):
                 import base64
