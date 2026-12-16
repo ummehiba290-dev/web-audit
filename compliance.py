@@ -95,7 +95,7 @@ def _verified_osm_country(lead: dict) -> str:
         # a ccTLD, bare country field, or generic website claim is not sufficient.
         if normalise_country(code) not in {"united states", "us", "usa"}:
             return ""
-        if lead.get("country_verified") is not True or lead.get("postal_verified") is not True:
+        if lead.get("country_verified") is not True:
             return ""
         return "united states"
     # Overpass POI website-tag discovery is accepted only when the candidate
