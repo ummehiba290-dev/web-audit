@@ -103,5 +103,49 @@ class TestOverpassCrmEvidenceNormalization(unittest.TestCase):
         )
 
 
+    def test_same_cycle_ten_overpass_candidates_are_ingested_and_counted_from_crm(self):
+        from unittest.mock import patch
+        candidates = [
+            {
+                "business_name": f"Overpass SMB {i}",
+                "domain": f"overpass{i}.example",
+                "email": f"contact@overpass{i}.example",
+                "candidate_outcome": "VERIFIED_READY",
+                "status": "VERIFIED_READY",
+                "discovery_source": "openstreetmap_overpass_website_tag",
+                "country_code": "us",
+                "postal_verified": True,
+                "mx_verified": True,
+            }
+            for i in range(10)
+        ]
+        held_missing_postal = dict(candidates[0], domain="missingpostal.example",
+                                   email="contact@missingpostal.example", postal_verified=False)
+        held_missing_mx = dict(candidates[1], domain="missingmx.example",
+                               email="contact@missingmx.example", mx_verified=False)
+        crm = {"leads": [], "prospect_pool": []}
+        funnel = {"searched": 10, "domains_crawled": 10, "emails_found": 10,
+                  "mx_passed": 10, "country_verified": 10, "duplicates": 0,
+                  "verified_ready": 0, "outcomes": {}}
+        with patch.object(ai_os, "check_outreach_compliance", return_value=(True, "policy passed")):
+            pool = ai_os.merge_discovered_prospects([], candidates + [held_missing_postal, held_missing_mx])
+            crm["prospect_pool"] = pool
+            qualification = ai_os._qualify_discovered_candidates_for_crm(
+                pool, candidates + [held_missing_postal, held_missing_mx], [], set()
+            )
+        self.assertEqual(qualification["newly_qualified_ready"], 10)
+        self.assertEqual(qualification["total_cycle_verified_ready"], 10)
+        self.assertEqual(sum(x.get("status") == "VERIFIED_READY" for x in pool), 10)
+        self.assertEqual(held_missing_postal["status"], "HELD_COMPLIANCE")
+        self.assertEqual(held_missing_mx["status"], "HELD_COMPLIANCE")
+        qualification["cycle_id"] = "test-cycle"
+        final = ai_os._finalize_crm_funnel(funnel, crm, qualification)
+        self.assertEqual(funnel["verified_ready"], 10)
+        self.assertEqual(final["newly_qualified_ready"], 10)
+        self.assertEqual(final["total_cycle_verified_ready"], 10)
+        self.assertEqual(final["total_ready_in_crm"], 10)
+        self.assertEqual(funnel["verified_ready"], final["total_cycle_verified_ready"])
+
+
 if __name__ == "__main__":
     unittest.main()
