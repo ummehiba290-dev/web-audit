@@ -6,7 +6,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, Optional
 
 from crypto_guard import CryptoGuard
-from scraper import discover_verified_leads, discover_osm_b2b_leads, extract_actual_domain, get_serpapi_account_info, LAST_DISCOVERY_HOLD_REASONS, refresh_us_prospect_evidence
+from scraper import discover_verified_leads, discover_osm_b2b_leads, extract_actual_domain, get_serpapi_account_info, LAST_DISCOVERY_HOLD_REASONS, LAST_CANDIDATE_FUNNEL, refresh_us_prospect_evidence
 from researcher import audit_website
 from strategist import generate_pitch, generate_deal_closer_reply
 from commander import EmailCommander
@@ -484,6 +484,8 @@ def _log_requalification_summary(transition_counts: dict) -> None:
 
 
 def run_agency_cycle() -> Dict[str, Any]:
+    LAST_CANDIDATE_FUNNEL.clear()
+    LAST_DISCOVERY_HOLD_REASONS.clear()
     cycle_started_at = datetime.now(timezone.utc).isoformat()
     supervisor_events = []
     recovery = AgentRecoveryController(supervisor_events)
@@ -699,8 +701,28 @@ def run_agency_cycle() -> Dict[str, Any]:
     if run_lead_search and queries:
         def _hunter_search(query, paid):
             return discover_with_fallback(
-                lambda: discover_verified_leads(query=query, limit=10, use_serpapi=paid),
-                lambda: discover_verified_leads(query=query, limit=10, use_serpapi=False),
+                lambda: discover_verified_leads(
+                    query=query, limit=10, use_serpapi=paid,
+                    known_emails=existing_emails | {
+                        str(item.get("email", "")).strip().lower()
+                        for item in prospect_pool if isinstance(item, dict) and item.get("email")
+                    },
+                    known_domains=existing_domains | {
+                        str(item.get("domain", "")).strip().lower()
+                        for item in prospect_pool if isinstance(item, dict) and item.get("domain")
+                    },
+                ),
+                lambda: discover_verified_leads(
+                    query=query, limit=10, use_serpapi=False,
+                    known_emails=existing_emails | {
+                        str(item.get("email", "")).strip().lower()
+                        for item in prospect_pool if isinstance(item, dict) and item.get("email")
+                    },
+                    known_domains=existing_domains | {
+                        str(item.get("domain", "")).strip().lower()
+                        for item in prospect_pool if isinstance(item, dict) and item.get("domain")
+                    },
+                ),
                 supervisor_events,
                 "Hunter",
             )
@@ -754,6 +776,19 @@ def run_agency_cycle() -> Dict[str, Any]:
             recovery.observe("Hunter", "DEGRADED", f"discovery failed ({type(exc).__name__})")
             supervisor_events.append(f"Hunter discovery stopped safely ({type(exc).__name__}).")
             leads_discovered = []
+    funnel = LAST_CANDIDATE_FUNNEL
+    print("[HUNTER FUNNEL SUMMARY]")
+    print("| Searched | Domains Crawled | Emails Found | MX Passed | Country Verified | Duplicates | VERIFIED_READY |")
+    print("|---:|---:|---:|---:|---:|---:|---:|")
+    print("| {searched} | {domains_crawled} | {emails_found} | {mx_passed} | {country_verified} | {duplicates} | {verified_ready} |".format(
+        searched=int(funnel.get("searched", 0) or 0),
+        domains_crawled=int(funnel.get("domains_crawled", 0) or 0),
+        emails_found=int(funnel.get("emails_found", 0) or 0),
+        mx_passed=int(funnel.get("mx_passed", 0) or 0),
+        country_verified=int(funnel.get("country_verified", 0) or 0),
+        duplicates=int(funnel.get("duplicates", 0) or 0),
+        verified_ready=int(funnel.get("verified_ready", 0) or 0),
+    ))
     # Add every newly discovered contact to the encrypted pending queue once.
     # The queue survives AUDIT_ONLY runs and can be reconsidered after approval.
     archived_keys = {
@@ -767,6 +802,22 @@ def run_agency_cycle() -> Dict[str, Any]:
     prospect_pool = merge_discovered_prospects(
         prospect_pool, leads_discovered, existing_emails, existing_domains, suppressed
     )
+    # Preserve the discovery qualification as a CRM queue state. This is not
+    # dispatch permission: compliance, website, Guardian, and AUDIT_MODE gates
+    # remain downstream and independent.
+    for _candidate in prospect_pool:
+        if not isinstance(_candidate, dict):
+            continue
+        if (
+            _candidate.get("candidate_outcome") == "VERIFIED_READY"
+            and _candidate.get("country_verified") is True
+            and str(_candidate.get("country_code", "")).upper() == "US"
+            and _candidate.get("mx_verified") is True
+            and str(_candidate.get("email", "")).strip().lower() not in suppressed
+        ):
+            _candidate["status"] = "VERIFIED_READY"
+            _candidate["outreach_ready"] = False
+            _candidate["outreach_readiness_reason"] = "Discovery gates passed; dispatch authorization remains separate"
     prospect_pool, queue_repair = sanitize_pending_queue(prospect_pool)
     crm_state["prospect_pool"] = prospect_pool
     if queue_repair["duplicates_merged"] or queue_repair["malformed"]:
@@ -1073,6 +1124,7 @@ def run_agency_cycle() -> Dict[str, Any]:
         "audit_os_pitches_dispatched": sum(1 for lead in sent_this_cycle if lead.get("audit_os_offer") == "AUDITOS_199_499"),
         "compliance_skips_this_cycle": compliance_skips_this_cycle,
         "compliance_skip_reasons": compliance_skip_reasons,
+        "candidate_funnel": dict(LAST_CANDIDATE_FUNNEL),
         "mx_verified_count": sum(1 for item in leads_discovered if isinstance(item, dict) and item.get("mx_verified") is True),
         "mx_failed_count": max(0, int(LAST_DISCOVERY_HOLD_REASONS.get("mx_missing", 0) or 0)),
         "emails_sent_count": pitched_this_cycle,

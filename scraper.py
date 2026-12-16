@@ -24,6 +24,7 @@ EMAIL_RE = re.compile(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", re.I)
 MAX_SEARCH_QUERIES = 3
 MAX_DOMAIN_CANDIDATES = 12
 LAST_DISCOVERY_HOLD_REASONS = {}
+LAST_CANDIDATE_FUNNEL = {}
 
 # Permanently exclude directory/review aggregators from lead qualification.
 EXCLUDED_DIRECTORY_DOMAINS = {
@@ -411,7 +412,9 @@ def get_serpapi_account_info() -> Dict[str, Any]:
         return {}
 
 def discover_verified_leads(query: str = "small businesses needing web development", limit: int = 10,
-                            use_serpapi: bool | None = None) -> List[Dict[str, Any]]:
+                            use_serpapi: bool | None = None,
+                            known_emails: set | None = None,
+                            known_domains: set | None = None) -> List[Dict[str, Any]]:
     """Discover real public businesses; rotate to keyless search when SerpApi is absent or unavailable."""
     api_key = os.getenv("SERPAPI_API_KEY", "").strip()
     use_paid_search = bool(api_key) and use_serpapi is not False
@@ -426,8 +429,17 @@ def discover_verified_leads(query: str = "small businesses needing web developme
     queries = [q.strip() for q in (query or "").split("||") if q.strip()] or ["small businesses needing web development"]
     queries = queries[:MAX_SEARCH_QUERIES]
     results, seen_domains, seen_emails = [], set(), set()
+    known_emails = {str(value).strip().lower() for value in (known_emails or set())}
+    known_domains = {str(value).strip().lower() for value in (known_domains or set())}
+    funnel = {
+        "searched": 0, "domains_crawled": 0, "emails_found": 0,
+        "mx_passed": 0, "country_verified": 0, "duplicates": 0,
+        "verified_ready": 0,
+        "outcomes": {key: 0 for key in (
+            "NO_OFFICIAL_EMAIL", "MX_FAIL", "COUNTRY_HELD", "DUPLICATE", "VERIFIED_READY"
+        )},
+    }
     hold_reason_counts = {"no_official_email": 0, "mx_missing": 0, "country_unverified": 0}
-    LAST_DISCOVERY_HOLD_REASONS.clear()
     for search_query in queries:
         if len(results) >= limit or len(seen_domains) >= MAX_DOMAIN_CANDIDATES:
             break
@@ -449,12 +461,19 @@ def discover_verified_leads(query: str = "small businesses needing web developme
         for item in payload.get("organic_results", []):
             if len(results) >= limit or len(seen_domains) >= MAX_DOMAIN_CANDIDATES:
                 break
+            funnel["searched"] += 1
             link = item.get("link", "")
             domain = extract_actual_domain(link)
             title = str(item.get("title", "") or "")
             snippet = str(item.get("snippet", "") or "")
-            if (not domain or domain in seen_domains
-                    or not is_local_smb_result(domain, title, snippet)
+            if not domain:
+                continue
+            if domain in seen_domains or domain in known_domains:
+                funnel["duplicates"] += 1
+                funnel["outcomes"]["DUPLICATE"] += 1
+                print(f"[HUNTER CANDIDATE] {domain} | DUPLICATE")
+                continue
+            if (not is_local_smb_result(domain, title, snippet)
                     or any(domain == x or domain.endswith("." + x) for x in
                            ("google.com", "bing.com", "facebook.com", "instagram.com", "linkedin.com", "wikipedia.org"))):
                 continue
@@ -483,24 +502,58 @@ def discover_verified_leads(query: str = "small businesses needing web developme
             if not country_evidence.get("country_verified"):
                 hold_reason_counts["country_unverified"] += 1
             email_sources = _email_sources_from_site(base_url)
+            funnel["domains_crawled"] += 1
             domain_sources = [
                 source for source in email_sources
                 if is_business_email_for_domain(source.get("email", ""), domain)
             ]
+            funnel["emails_found"] += len(domain_sources)
             if not domain_sources:
                 hold_reason_counts["no_official_email"] += 1
+                funnel["outcomes"]["NO_OFFICIAL_EMAIL"] += 1
+                print(f"[HUNTER CANDIDATE] {domain} | NO_OFFICIAL_EMAIL")
+                continue
             mx_sources = [
                 source for source in domain_sources
                 if is_valid_email_and_mx(source.get("email", ""), check_dns=True)
             ]
-            if domain_sources and not mx_sources:
+            if not mx_sources:
                 hold_reason_counts["mx_missing"] += 1
+                funnel["outcomes"]["MX_FAIL"] += 1
+                print(f"[HUNTER CANDIDATE] {domain} | MX_FAIL")
+                continue
+            funnel["mx_passed"] += len(mx_sources)
+            if country_evidence.get("country_verified"):
+                funnel["country_verified"] += 1
+            selected_source = None
             for email_source in mx_sources:
-                address = email_source["email"]
+                address = str(email_source.get("email", "")).strip().lower()
                 if address in seen_emails:
                     continue
-                seen_emails.add(address)
-                results.append({
+                selected_source = email_source
+                break
+            duplicate = (
+                domain in known_domains
+                or any(str(source.get("email", "")).strip().lower() in known_emails for source in mx_sources)
+                or selected_source is None
+            )
+            if duplicate:
+                funnel["duplicates"] += 1
+                funnel["outcomes"]["DUPLICATE"] += 1
+                print(f"[HUNTER CANDIDATE] {domain} | DUPLICATE")
+                continue
+            if not country_evidence.get("country_verified") or str(country_evidence.get("country", country_evidence.get("country_code", ""))).upper() not in {"US", "USA", "UNITED STATES"}:
+                hold_reason_counts["country_unverified"] += 1
+                funnel["outcomes"]["COUNTRY_HELD"] += 1
+                print(f"[HUNTER CANDIDATE] {domain} | COUNTRY_HELD")
+                continue
+            email_source = selected_source
+            address = str(email_source["email"]).strip().lower()
+            seen_emails.add(address)
+            funnel["verified_ready"] += 1
+            funnel["outcomes"]["VERIFIED_READY"] += 1
+            print(f"[HUNTER CANDIDATE] {domain} | VERIFIED_READY")
+            results.append({
                     "business_name": item.get("title", domain).split(" - ")[0][:120],
                     "domain": domain,
                     "email": address,
@@ -522,6 +575,10 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                     "country_tld_hint": country_evidence["country_tld_hint"],
                     "country_tld_hint_only": country_evidence["country_tld_hint_only"],
                     "mx_verified": True,
+                    "email_mx_verified": True,
+                    "status": "VERIFIED_READY",
+                    "candidate_outcome": "VERIFIED_READY",
+                    "discovery_stage": "US_COUNTRY_MX_NON_DUPLICATE",
                     "public_business_address": public_address,
                     "subscriber_type": subscriber_type,
                     "legitimate_interest_assessed": False,
@@ -533,8 +590,15 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                         and email_source["source_type"] == "public_contact_page"
                     )
                 })
-                break
-    LAST_DISCOVERY_HOLD_REASONS.update(hold_reason_counts)
+    LAST_DISCOVERY_HOLD_REASONS.update({
+        key: LAST_DISCOVERY_HOLD_REASONS.get(key, 0) + value
+        for key, value in hold_reason_counts.items()
+    })
+    for key in ("searched", "domains_crawled", "emails_found", "mx_passed", "country_verified", "duplicates", "verified_ready"):
+        LAST_CANDIDATE_FUNNEL[key] = int(LAST_CANDIDATE_FUNNEL.get(key, 0) or 0) + int(funnel.get(key, 0) or 0)
+    outcomes = LAST_CANDIDATE_FUNNEL.setdefault("outcomes", {})
+    for key, value in funnel["outcomes"].items():
+        outcomes[key] = int(outcomes.get(key, 0) or 0) + int(value or 0)
     print("[LEAD HOLD REASONS] " + json.dumps(hold_reason_counts, sort_keys=True))
     return results[:limit]
 
