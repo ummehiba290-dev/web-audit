@@ -41,8 +41,13 @@ EXCLUDED_DIRECTORY_DOMAINS = {
     "inc.com", "fastcompany.com", "wired.com", "techcrunch.com",
     "mashable.com", "medium.com", "substack.com", "newsweek.com",
     "theverge.com", "huffpost.com", "business.com",
+    "merriam-webster.com", "britannica.com", "independent.co.uk", "the-independent.com",
+    "usbank.com", "webmd.com", "healthline.com", "mayoclinic.org", "clevelandclinic.org",
+    "zocdoc.com", "healthgrades.com", "vitals.com", "npidb.org",
 }
 EXCLUDED_NONCOMMERCIAL_TLDS = {"org", "gov", "edu", "mil"}
+EXCLUDED_NON_US_TLDS = {"uk", "ca", "au", "nz", "de", "fr", "in", "pk", "eu", "cn", "ru"}
+_CYCLE_CRAWLED_DOMAINS = set()
 EXCLUDED_TRADE_DOMAIN_TOKENS = ("association", "federation", "institute", "council", "alliance", "tradegroup", "trade-association", "contractors.org")
 BLOCKED_ROLE_PREFIXES = ("press", "media", "pr", "news", "noreply", "no-reply", "donotreply", "abuse", "postmaster", "webmaster", "privacy", "legal", "dmca", "jobs", "careers", "hr", "billing")
 
@@ -74,7 +79,8 @@ def is_local_smb_result(domain: str, title: str = "", snippet: str = "") -> bool
     host = str(domain or "").lower().removeprefix("www.").rstrip(".")
     if not host or _is_excluded_directory_result(host, title, snippet):
         return False
-    if host.rsplit(".", 1)[-1] in EXCLUDED_NONCOMMERCIAL_TLDS:
+    suffix = host.rsplit(".", 1)[-1]
+    if suffix in EXCLUDED_NONCOMMERCIAL_TLDS or suffix in EXCLUDED_NON_US_TLDS:
         return False
     if any(token in host for token in EXCLUDED_TRADE_DOMAIN_TOKENS):
         return False
@@ -219,6 +225,47 @@ def crawl_domain_contacts(base_url: str) -> list:
     return _email_sources_from_site(base_url)
 
 
+
+
+def _first_party_us_postal_fields(page: str) -> dict:
+    """Extract complete US postal fields from first-party JSON-LD or visible address text."""
+    scripts = re.findall(r"<script\b[^>]*type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script\s*>", str(page or ""), flags=re.I | re.S)
+    def walk(value):
+        if isinstance(value, dict):
+            address = value.get("address")
+            if isinstance(address, dict):
+                country = address.get("addressCountry", "")
+                if isinstance(country, dict): country = country.get("name") or country.get("@id") or ""
+                state = str(address.get("addressRegion") or "").strip()
+                city = str(address.get("addressLocality") or "").strip()
+                street = str(address.get("streetAddress") or "").strip()
+                postcode = str(address.get("postalCode") or "").strip()
+                if str(country).casefold() in {"us", "usa", "united states", "united states of america"} and street and city and state and re.fullmatch(r"\d{5}(?:-\d{4})?", postcode):
+                    return {"address": street, "city": city, "state": state, "postcode": postcode, "country_code": "us"}
+            for child in value.values():
+                found = walk(child)
+                if found: return found
+        elif isinstance(value, list):
+            for child in value:
+                found = walk(child)
+                if found: return found
+        return None
+    for script in scripts:
+        try:
+            found = walk(json.loads(script))
+            if found: return found
+        except (ValueError, TypeError):
+            continue
+    # Visible first-party address: street, city, state code/name and ZIP.
+    text = re.sub(r"<[^>]+>", " ", str(page or ""))
+    state_names = "Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming"
+    state_pattern = r"(?:[A-Z]{2}|" + state_names + r")"
+    match = re.search(r"(?P<street>\d{1,6}\s+[A-Za-z0-9.'# -]{2,80}),\s*(?P<city>[A-Za-z .'-]{2,48}),\s*(?P<state>" + state_pattern + r")\s+(?P<zip>\d{5}(?:-\d{4})?)\b", text, re.I)
+    if match:
+        return {"address": match.group("street"), "city": match.group("city"), "state": match.group("state"), "postcode": match.group("zip"), "country_code": "us"}
+    return {}
+
+
 def _email_sources_from_site(base_url: str) -> list:
     """Return public business emails with the exact page where each was published."""
     found = {}
@@ -229,9 +276,11 @@ def _email_sources_from_site(base_url: str) -> list:
         urllib.parse.urljoin(base_url, "/about"),
         urllib.parse.urljoin(base_url, "/about-us"),
     ]
+    postal_fields = None
     for url in candidates:
         try:
             body = html.unescape(_fetch_text(url, timeout=5))
+            postal_fields = postal_fields or _first_party_us_postal_fields(body)
             for address in EMAIL_RE.findall(body):
                 address = address.lower().strip(".,;:()[]{}<>")
                 if not any(x in address for x in ("example.com", "yourdomain", "sentry", "wixpress", "wordpress")):
@@ -239,7 +288,8 @@ def _email_sources_from_site(base_url: str) -> list:
         except Exception:
             continue
     return [{"email": address, "source_url": url,
-             "source_type": "public_contact_page" if "contact" in urllib.parse.urlparse(url).path.casefold() else "public_website"}
+             "source_type": "public_contact_page" if "contact" in urllib.parse.urlparse(url).path.casefold() else "public_website",
+             **(postal_fields or {})}
             for address, url in sorted(found.items())]
 
 
@@ -519,20 +569,11 @@ def discover_verified_leads(query: str = "small businesses needing web developme
             parsed_log_url = urllib.parse.urlsplit(html.unescape(link))
             safe_raw_link = urllib.parse.urlunsplit((parsed_log_url.scheme, parsed_log_url.netloc, parsed_log_url.path, "", ""))
             safe_raw_link = re.sub(r"(?i)(?:phone|mobile|tel|whatsapp)[^&]*", "[redacted]", safe_raw_link)
-            is_smb = bool(domain and (
-                is_local_smb_result(domain, title, snippet)
-                or (
-                    any(term in search_query.casefold() for term in LOCAL_SMB_TERMS)
-                    and not _is_excluded_directory_result(domain, title, snippet)
-                    and domain.rsplit(".", 1)[-1] not in EXCLUDED_NONCOMMERCIAL_TLDS
-                    and not any(token in domain for token in EXCLUDED_TRADE_DOMAIN_TOKENS)
-                    and not any(term in f"{title} {snippet}".casefold() for term in NON_SMB_TERMS)
-                )
-            ))
+            is_smb = bool(domain and is_local_smb_result(domain, title, snippet))
             print(f"[SEARCH RAW] engine={payload.get('provider', 'serpapi' if use_paid_search else 'keyless')} | link={safe_raw_link} | extracted_domain={domain} | is_smb={is_smb}")
             if not domain:
                 continue
-            if domain in seen_domains or domain in known_domains:
+            if domain in seen_domains or domain in known_domains or domain in _CYCLE_CRAWLED_DOMAINS:
                 funnel["duplicates"] += 1
                 funnel["outcomes"]["DUPLICATE"] += 1
                 print(f"[HUNTER CANDIDATE] {domain} | DUPLICATE")
@@ -542,6 +583,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                            ("google.com", "bing.com", "facebook.com", "instagram.com", "linkedin.com", "wikipedia.org"))):
                 continue
             seen_domains.add(domain)
+            _CYCLE_CRAWLED_DOMAINS.add(domain)
             base_url = "https://" + domain
             public_address = _public_postal_address_from_site(base_url)
             country_evidence = verify_business_country(domain, public_address) if public_address else {
@@ -566,6 +608,15 @@ def discover_verified_leads(query: str = "small businesses needing web developme
             if not country_evidence.get("country_verified"):
                 hold_reason_counts["country_unverified"] += 1
             email_sources = crawl_domain_contacts(base_url)
+            # Prefer first-party postal evidence extracted from any crawled page.
+            postal_contact = next((source for source in email_sources if source.get("postcode") and source.get("state") and source.get("address")), None)
+            if postal_contact and not country_evidence.get("country_verified"):
+                postal_text = f"{postal_contact.get('address', '')}, {postal_contact.get('city', '')}, {postal_contact.get('state', '')} {postal_contact.get('postcode', '')}"
+                postal_evidence = verify_us_secondary_evidence(domain, "", postal_text, " ".join((search_query, title, snippet)))
+                if postal_evidence.get("country_verified"):
+                    country_evidence.update(postal_evidence)
+                    country_evidence.update({"country": "US", "country_code": "US", "country_name": "United States", "country_tld_hint_only": False})
+                    public_address = postal_text
             funnel["domains_crawled"] += 1
             print(f"[HUNTER CANDIDATE] {domain} | CRAWLED")
             domain_sources = [
@@ -905,7 +956,14 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
         delay = 1
         print(f"[NOMINATIM] {reason}; pausing {delay}s then rotating to first-party search providers.")
         time.sleep(delay)
-        fallback_query = f"{category} {city} {country_name} official business website"
+        commercial_terms = {
+            "dentist": "family dentist", "doctors": "medical clinic", "clinic": "medical clinic",
+            "roofer": "roofing company", "plumber": "plumbing company", "electrician": "electrical contractor",
+            "HVAC contractor": "HVAC company", "accountant": "accounting firm", "lawyer": "law firm",
+            "real estate agent": "local real estate agency",
+        }
+        fallback_category = commercial_terms.get(category, category)
+        fallback_query = f'"{fallback_category}" "{city}" "{country_name}" official website'
         leads = discover_verified_leads(fallback_query, limit, use_serpapi=False)
         print(f"[NOMINATIM] First-party search fallback qualified {len(leads)} MX-verified contact(s).")
         return leads
@@ -948,7 +1006,7 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
             locality, str(addr.get("state") or ""), str(addr.get("postcode") or ""), country_name
         ) if x)
         domain = extract_actual_domain(website)
-        if (not website or not domain or domain in seen_domains
+        if (not website or not domain or domain in seen_domains or domain in _CYCLE_CRAWLED_DOMAINS
                 or _is_excluded_directory_result(domain, name, "")):
             continue
         base_url = website if website.startswith(("http://", "https://")) else "https://" + website
@@ -971,6 +1029,7 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
             else secondary_country.get("country_source", "official_site_us_postal_address")
         )
         seen_domains.add(domain)
+        _CYCLE_CRAWLED_DOMAINS.add(domain)
         print(f"[OSM POI WEBSITE] name={name[:80]} | domain={domain} | country_verified={osm_country_verified} | source=openstreetmap")
         print(f"[HUNTER CANDIDATE] {domain} | CRAWLED")
         _country, subscriber_type = _country_and_subscriber_type_from_site(base_url)

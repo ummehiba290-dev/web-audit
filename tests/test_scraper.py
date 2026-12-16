@@ -22,6 +22,9 @@ class FakeResponse:
 
 
 class TestScraperResilience(unittest.TestCase):
+    def setUp(self):
+        scraper._CYCLE_CRAWLED_DOMAINS.clear()
+
     # Regression coverage for challenge rotation and strict lead qualification.
     @patch.object(discovery_fallback, "safe_urlopen")
     def test_http_202_challenge_is_not_parsed_as_search_results(self, mocked):
@@ -212,6 +215,69 @@ class TestScraperResilience(unittest.TestCase):
         self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["domains_crawled"], 1)
         scraper.LAST_CANDIDATE_FUNNEL.clear()
 
+    @patch.object(scraper, "is_valid_email_and_mx", return_value=True)
+    @patch.object(scraper, "crawl_domain_contacts", return_value=[{
+        "email": "office@houstonclinic.com", "source_url": "https://houstonclinic.com/contact",
+        "source_type": "public_contact_page", "address": "1200 Main St", "city": "Houston",
+        "state": "TX", "postcode": "77002", "country_code": "us"
+    }])
+    @patch.object(scraper, "_fetch_text", return_value="<html>Medical clinic</html>")
+    @patch.object(scraper, "_public_postal_address_from_site", return_value="")
+    @patch.object(scraper, "verify_business_country", return_value={"country": "", "country_name": "", "country_verified": False, "country_source": "", "country_tld_hint": "", "country_tld_hint_only": False})
+    @patch.object(scraper, "_country_and_subscriber_type_from_site", return_value=("", "corporate"))
+    @patch.object(scraper, "duckduckgo_search_payload")
+    def test_crawled_postal_evidence_plus_mx_promotes_real_us_clinic(self, search, _site_type, _geo, _jsonld, _page, _crawl, _mx):
+        scraper._CYCLE_CRAWLED_DOMAINS.clear()
+        scraper.LAST_CANDIDATE_FUNNEL.clear()
+        search.return_value = {"organic_results": [{
+            "link": "https://houstonclinic.com", "title": "Houston Medical Clinic",
+            "snippet": "Independent medical clinic"
+        }]}
+        leads = scraper.discover_verified_leads("medical clinic Houston TX", limit=2, use_serpapi=False)
+        self.assertEqual(len(leads), 1)
+        self.assertEqual(leads[0]["status"], "VERIFIED_READY")
+        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["country_verified"], 1)
+        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["verified_ready"], 1)
+        self.assertEqual(leads[0]["public_business_address"], "1200 Main St, Houston, TX 77002")
+        scraper._CYCLE_CRAWLED_DOMAINS.clear()
+        scraper.LAST_CANDIDATE_FUNNEL.clear()
+
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRun163Regressions(unittest.TestCase):
+    def setUp(self):
+        scraper._CYCLE_CRAWLED_DOMAINS.clear()
+
+    def test_reference_publishers_and_national_bank_are_rejected(self):
+        for domain in ("independent.co.uk", "merriam-webster.com", "britannica.com", "usbank.com"):
+            with self.subTest(domain=domain):
+                self.assertFalse(scraper.is_local_smb_result(domain, "Houston dentist", "local dental clinic"))
+
+    @patch.object(scraper, "is_valid_email_and_mx", return_value=False)
+    @patch.object(scraper, "crawl_domain_contacts", return_value=[])
+    @patch.object(scraper, "duckduckgo_search_payload")
+    def test_duplicate_domains_are_crawled_once_across_search_iterations(self, search, crawl, _mx):
+        scraper._CYCLE_CRAWLED_DOMAINS.clear()
+        search.return_value = {"organic_results": [
+            {"link": "https://houstonfamilydentist.com", "title": "Houston family dentist", "snippet": "Dental clinic"},
+            {"link": "https://www.houstonfamilydentist.com/about", "title": "Houston family dentist", "snippet": "Dental clinic"},
+        ]}
+        scraper.discover_verified_leads("dentist Houston TX||family dentist Houston TX", limit=5, use_serpapi=False)
+        crawl.assert_called_once_with("https://houstonfamilydentist.com")
+        scraper._CYCLE_CRAWLED_DOMAINS.clear()
+
+    @patch.object(scraper, "is_valid_email_and_mx", return_value=True)
+    @patch.object(scraper, "_fetch_text", return_value='<html>Dental clinic<br>1200 Main St, Houston, TX 77002</html>')
+    def test_crawl_attaches_first_party_us_postal_evidence_to_contacts(self, _page, _mx):
+        with patch.object(scraper, "EMAIL_RE") as email_re:
+            email_re.findall.return_value = ["office@houstondental.com"]
+            contacts = scraper._email_sources_from_site("https://houstondental.com")
+        self.assertTrue(contacts)
+        self.assertEqual(contacts[0]["address"], "1200 Main St")
+        self.assertEqual(contacts[0]["city"], "Houston")
+        self.assertEqual(contacts[0]["state"], "TX")
+        self.assertEqual(contacts[0]["postcode"], "77002")
+        self.assertEqual(contacts[0]["country_code"], "us")

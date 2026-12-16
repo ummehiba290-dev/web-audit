@@ -7,10 +7,13 @@ import scraper
 
 
 class TestScraperPublicEvidence(unittest.TestCase):
+    def setUp(self):
+        scraper._CYCLE_CRAWLED_DOMAINS.clear()
+
     def test_only_local_smb_categories_are_targeted(self):
-        self.assertTrue(scraper.is_local_smb_result("northstardental.co.uk", "Northstar Dental Clinic", "Independent dentist"))
+        self.assertFalse(scraper.is_local_smb_result("northstardental.co.uk", "Northstar Dental Clinic", "Independent dentist"))
         self.assertTrue(scraper.is_local_smb_result("cityplumbing.com", "City Plumbing", "Local plumbing contractor"))
-        self.assertTrue(scraper.is_local_smb_result("localfreight.au", "Local Freight", "Small logistics company"))
+        self.assertFalse(scraper.is_local_smb_result("localfreight.au", "Local Freight", "Small logistics company"))
         self.assertFalse(scraper.is_local_smb_result("businessinsider.com", "Business Insider", "News and analysis"))
         self.assertFalse(scraper.is_local_smb_result("example.com", "Example Magazine", "Monthly business magazine"))
         self.assertFalse(scraper.is_local_smb_result("yelp.com", "Yelp", "Local business listings"))
