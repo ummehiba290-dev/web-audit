@@ -810,7 +810,7 @@ def _discover_overpass_website_leads(city, category, limit):
         locality = str(tags.get("addr:city") or tags.get("addr:town") or city.split(",")[0]).strip()
         state = str(tags.get("addr:state") or city.split(",")[-1]).strip()
         postcode = str(tags.get("addr:postcode") or "").strip()
-        osm_postal = bool(street and re.fullmatch(r"\\d{5}(?:-\\d{4})?", postcode))
+        osm_postal = bool(street and re.fullmatch(r"\d{5}(?:-\d{4})?", postcode))
         osm_address = ", ".join(x for x in (street, locality, state, postcode, "United States") if x)
         try:
             page = html.unescape(_fetch_text(base_url, timeout=7))
