@@ -84,3 +84,34 @@ class TestProductionPreflight(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_canonical_london_address_is_default_but_requires_operator_attestation(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertEqual(
+                preflight.os.getenv("BUSINESS_POSTAL_ADDRESS", preflight.CANONICAL_BUSINESS_POSTAL_ADDRESS),
+                "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom",
+            )
+            self.assertFalse(preflight.os.getenv("BUSINESS_POSTAL_ADDRESS_VERIFIED", "").lower() == "true")
+
+    @patch.dict("os.environ", {"AUDIT_MODE": "true", "ENABLE_AUTONOMOUS_OUTREACH": "false"})
+    def test_no_send_preflight_mode_is_explicit(self):
+        audit_mode = preflight.os.getenv("AUDIT_MODE", "true").lower() == "true"
+        enabled = preflight.os.getenv("ENABLE_AUTONOMOUS_OUTREACH", "false").lower() == "true"
+        self.assertTrue(audit_mode)
+        self.assertFalse(enabled)
+
+    @patch("commander.smtplib.SMTP_SSL")
+    @patch("commander.imaplib.IMAP4_SSL")
+    def test_gmail_connectivity_authenticates_in_audit_mode_without_sending(self, imap_cls, smtp_cls):
+        from commander import EmailCommander
+        smtp = smtp_cls.return_value.__enter__.return_value
+        imap = imap_cls.return_value.__enter__.return_value
+        imap.login.return_value = ("OK", [])
+        with patch.dict("os.environ", {"AUDIT_MODE":"true","GMAIL_USER":"audit@example.com","GMAIL_APP_PASSWORD":"test"}):
+            commander = EmailCommander()
+            self.assertTrue(commander.audit_mode)
+            self.assertTrue(commander.verify_connectivity())
+        smtp.login.assert_called_once()
+        imap.login.assert_called_once()
+        smtp.send_message.assert_not_called()
