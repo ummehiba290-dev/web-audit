@@ -50,7 +50,7 @@ class TestGeminiGatewayRecovery(unittest.TestCase):
         self.assertEqual(mocked.call_count,2)
 
 
-    @patch.dict(os.environ, {"GEMINI_API_KEY":"test-key","GEMINI_MODEL":"gemini-2.5-flash","GEMINI_FALLBACK_MODELS":"gemini-2.0-flash"})
+    @patch.dict(os.environ, {"GEMINI_API_KEY":"test-key","GEMINI_MODEL":"gemini-3.8-flash","GEMINI_FALLBACK_MODELS":"gemini-3.5-flash-lite"})
     @patch("ai_gateway.urllib.request.urlopen")
     def test_429_switches_immediately_to_fallback(self, mocked):
         mocked.side_effect=[http_error(429),FakeResponse('{"subject":"Backup","body":"Valid body","tier":"Custom"}')]
@@ -59,10 +59,10 @@ class TestGeminiGatewayRecovery(unittest.TestCase):
         self.assertEqual(json.loads(result)["subject"],"Backup")
         self.assertEqual(mocked.call_count,2)
         sleep.assert_not_called()
-        self.assertIn("/models/gemini-2.0-flash:generateContent",mocked.call_args.args[0].full_url)
+        self.assertIn("/models/gemini-3.5-flash-lite:generateContent",mocked.call_args.args[0].full_url)
         self.assertLessEqual(mocked.call_args.kwargs.get("timeout", 20),20)
 
-    @patch.dict(os.environ, {"GEMINI_API_KEY":"test-key","GEMINI_MODEL":"gemini-2.5-flash","GEMINI_FALLBACK_MODELS":"gemini-2.0-flash"})
+    @patch.dict(os.environ, {"GEMINI_API_KEY":"test-key","GEMINI_MODEL":"gemini-3.8-flash","GEMINI_FALLBACK_MODELS":"gemini-3.5-flash-lite"})
     @patch("ai_gateway.urllib.request.urlopen")
     def test_503_switches_immediately_to_fallback(self, mocked):
         mocked.side_effect=[http_error(503),FakeResponse('{"subject":"Backup","body":"Valid body","tier":"Custom"}')]
