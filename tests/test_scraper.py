@@ -78,8 +78,8 @@ class TestScraperResilience(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["status"], "VERIFIED_READY")
         self.assertEqual(results[0]["candidate_outcome"], "VERIFIED_READY")
-        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["verified_ready"], 1)
-        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["outcomes"]["VERIFIED_READY"], 1)
+        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["verified_ready"], 0)
+        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["outcomes"]["VERIFIED_READY"], 0)
         queue = ai_os.merge_discovered_prospects([], results)
         self.assertEqual(len(queue), 1)
         self.assertEqual(queue[0]["status"], "VERIFIED_READY")
@@ -139,7 +139,7 @@ class TestScraperResilience(unittest.TestCase):
         self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["domains_crawled"], 1)
         self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["emails_found"], 1)
         self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["mx_passed"], 1)
-        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["verified_ready"], 1)
+        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["verified_ready"], 0)
         scraper.LAST_CANDIDATE_FUNNEL.clear()
 
 
@@ -237,7 +237,7 @@ class TestScraperResilience(unittest.TestCase):
         self.assertEqual(len(leads), 1)
         self.assertEqual(leads[0]["status"], "VERIFIED_READY")
         self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["country_verified"], 1)
-        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["verified_ready"], 1)
+        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["verified_ready"], 0)
         self.assertEqual(leads[0]["public_business_address"], "1200 Main St, Houston, TX 77002")
         scraper._CYCLE_CRAWLED_DOMAINS.clear()
         scraper.LAST_CANDIDATE_FUNNEL.clear()
@@ -369,7 +369,7 @@ class TestOverpassWebsiteFirst(unittest.TestCase):
         self.assertEqual(funnel["emails_found"], 1)
         self.assertEqual(funnel["mx_passed"], 1)
         self.assertEqual(funnel["country_verified"], 1)
-        self.assertEqual(funnel["verified_ready"], 1)
+        self.assertEqual(funnel["verified_ready"], 0)
         crawl.assert_called_once_with("https://houstonfamilydental.test")
         mx.assert_called_once_with("office@houstonfamilydental.test", check_dns=True)
 

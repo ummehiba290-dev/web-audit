@@ -26,6 +26,37 @@ class TestOverpassCrmEvidenceNormalization(unittest.TestCase):
         self.assertEqual(candidate["country_code"], "us")
         self.assertIs(candidate["postal_verified"], True)
 
+    def test_overpass_three_evidence_fields_promote_without_nominatim_flag(self):
+        candidate = {
+            "email": "office@houstondental.example",
+            "domain": "houstondental.example",
+            "candidate_outcome": "VERIFIED_READY",
+            "country_code": "us",
+            "postal_verified": True,
+            "mx_verified": True,
+            "discovery_source": "openstreetmap_overpass_website_tag",
+        }
+        self.assertTrue(ai_os._is_verified_ready_discovery_candidate(candidate, set()))
+
+    def test_missing_any_required_overpass_evidence_keeps_candidate_held(self):
+        base = {
+            "email": "office@houstondental.example",
+            "domain": "houstondental.example",
+            "candidate_outcome": "VERIFIED_READY",
+            "country_code": "us",
+            "postal_verified": True,
+            "mx_verified": True,
+            "discovery_source": "openstreetmap_overpass_website_tag",
+        }
+        for field, missing_value in (
+            ("postal_verified", False),
+            ("country_code", ""),
+            ("mx_verified", False),
+        ):
+            with self.subTest(field=field):
+                candidate = dict(base, **{field: missing_value})
+                self.assertFalse(ai_os._is_verified_ready_discovery_candidate(candidate, set()))
+
     def test_missing_postal_or_mx_evidence_never_promotes(self):
         base = {
             "email": "office@houstondental.example",

@@ -314,8 +314,40 @@ def _normalize_candidate_evidence(candidate: dict) -> dict:
     return candidate
 
 
+def _has_verified_us_country_evidence(candidate: dict) -> bool:
+    """Accept Nominatim, corroborated Overpass POI, or explicit first-party US postal proof."""
+    if not isinstance(candidate, dict):
+        return False
+    _normalize_candidate_evidence(candidate)
+    code = candidate.get("country_code")
+    source = str(candidate.get("country_source") or "").casefold()
+    evidence = candidate.get("country_evidence")
+    evidence = evidence if isinstance(evidence, dict) else {}
+    osm_verified = (
+        candidate.get("country_verified") is True
+        and code == "us"
+        and (
+            "openstreetmap" in source or "nominatim" in source or "osm" in source
+            or evidence.get("verified") is True
+            and str(evidence.get("country_code") or evidence.get("country") or "").strip().lower() == "us"
+        )
+    )
+    overpass_verified = (
+        candidate.get("discovery_source") == "openstreetmap_overpass_website_tag"
+        and code == "us"
+        and candidate.get("postal_verified") is True
+        and candidate.get("mx_verified") is True
+    )
+    first_party_postal_verified = (
+        code == "us"
+        and candidate.get("postal_verified") is True
+        and candidate.get("country_verified") is True
+    )
+    return bool(osm_verified or overpass_verified or first_party_postal_verified)
+
+
 def _is_verified_ready_discovery_candidate(candidate: dict, suppressed: Optional[set] = None) -> bool:
-    """Require explicit US postal, DNS-MX, and suppression checks for CRM qualification."""
+    """Require verified US country/postal evidence, DNS-MX, and suppression checks for CRM qualification."""
     if not isinstance(candidate, dict):
         return False
     _normalize_candidate_evidence(candidate)
@@ -323,7 +355,7 @@ def _is_verified_ready_discovery_candidate(candidate: dict, suppressed: Optional
     email_addr = str(candidate.get("email", "")).strip().lower()
     return bool(
         candidate.get("candidate_outcome") == "VERIFIED_READY"
-        and candidate.get("country_verified") is True
+        and _has_verified_us_country_evidence(candidate)
         and candidate.get("postal_verified") is True
         and candidate.get("country_code") == "us"
         and candidate.get("mx_verified") is True
@@ -811,18 +843,6 @@ def run_agency_cycle() -> Dict[str, Any]:
             supervisor_events.append(f"Hunter discovery stopped safely ({type(exc).__name__}).")
             leads_discovered = []
     funnel = LAST_CANDIDATE_FUNNEL
-    print("[HUNTER FUNNEL SUMMARY]")
-    print("| Searched | Domains Crawled | Emails Found | MX Passed | Country Verified | Duplicates | VERIFIED_READY |")
-    print("|---:|---:|---:|---:|---:|---:|---:|")
-    print("| {searched} | {domains_crawled} | {emails_found} | {mx_passed} | {country_verified} | {duplicates} | {verified_ready} |".format(
-        searched=int(funnel.get("searched", 0) or 0),
-        domains_crawled=int(funnel.get("domains_crawled", 0) or 0),
-        emails_found=int(funnel.get("emails_found", 0) or 0),
-        mx_passed=int(funnel.get("mx_passed", 0) or 0),
-        country_verified=int(funnel.get("country_verified", 0) or 0),
-        duplicates=int(funnel.get("duplicates", 0) or 0),
-        verified_ready=int(funnel.get("verified_ready", 0) or 0),
-    ))
     # Add every newly discovered contact to the encrypted pending queue once.
     # The queue survives AUDIT_ONLY runs and can be reconsidered after approval.
     archived_keys = {
@@ -839,6 +859,7 @@ def run_agency_cycle() -> Dict[str, Any]:
     # Preserve the discovery qualification as a CRM queue state. This is not
     # dispatch permission: compliance, website, Guardian, and AUDIT_MODE gates
     # remain downstream and independent.
+    qualified_discovery_keys = set()
     for _candidate in prospect_pool:
         if not isinstance(_candidate, dict):
             continue
@@ -846,6 +867,35 @@ def run_agency_cycle() -> Dict[str, Any]:
             _candidate["status"] = "VERIFIED_READY"
             _candidate["outreach_ready"] = False
             _candidate["outreach_readiness_reason"] = "Discovery gates passed; dispatch authorization remains separate"
+            qualified_discovery_keys.add((
+                str(_candidate.get("email", "")).strip().lower(),
+                str(_candidate.get("domain", "")).strip().lower(),
+            ))
+    # Count only this cycle's discoveries after their final CRM qualification.
+    newly_verified = sum(
+        1 for _candidate in leads_discovered
+        if isinstance(_candidate, dict)
+        and (
+            str(_candidate.get("email", "")).strip().lower(),
+            str(_candidate.get("domain", "")).strip().lower(),
+        ) in qualified_discovery_keys
+        and _is_verified_ready_discovery_candidate(_candidate, suppressed)
+    )
+    funnel["verified_ready"] = int(funnel.get("verified_ready", 0) or 0) + newly_verified
+    outcomes = funnel.setdefault("outcomes", {})
+    outcomes["VERIFIED_READY"] = newly_verified
+    print("[HUNTER FUNNEL SUMMARY]")
+    print("| Searched | Domains Crawled | Emails Found | MX Passed | Country Verified | Duplicates | VERIFIED_READY |")
+    print("|---:|---:|---:|---:|---:|---:|---:|")
+    print("| {searched} | {domains_crawled} | {emails_found} | {mx_passed} | {country_verified} | {duplicates} | {verified_ready} |".format(
+        searched=int(funnel.get("searched", 0) or 0),
+        domains_crawled=int(funnel.get("domains_crawled", 0) or 0),
+        emails_found=int(funnel.get("emails_found", 0) or 0),
+        mx_passed=int(funnel.get("mx_passed", 0) or 0),
+        country_verified=int(funnel.get("country_verified", 0) or 0),
+        duplicates=int(funnel.get("duplicates", 0) or 0),
+        verified_ready=int(funnel.get("verified_ready", 0) or 0),
+    ))
     prospect_pool, queue_repair = sanitize_pending_queue(prospect_pool)
     crm_state["prospect_pool"] = prospect_pool
     if queue_repair["duplicates_merged"] or queue_repair["malformed"]:

@@ -237,6 +237,15 @@ class TestOutreachCompliance(unittest.TestCase):
         }
         self.assertEqual(_verified_osm_country(lead), "united states")
 
+    def test_overpass_postal_and_mx_evidence_is_accepted(self):
+        from compliance import _verified_osm_country
+        lead = {
+            "country": "US", "country_code": "US", "country_verified": True,
+            "postal_verified": True, "mx_verified": True,
+            "discovery_source": "openstreetmap_overpass_website_tag",
+        }
+        self.assertEqual(_verified_osm_country(lead), "united states")
+
     def test_unverified_us_tld_or_bare_code_remains_blocked(self):
         from compliance import _verified_osm_country
         lead = {"country": "US", "country_code": "US", "country_verified": False, "country_source": "domain_tld_hint"}

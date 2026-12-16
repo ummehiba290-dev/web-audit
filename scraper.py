@@ -675,9 +675,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
             email_source = selected_source
             address = str(email_source["email"]).strip().lower()
             seen_emails.add(address)
-            funnel["verified_ready"] += 1
-            funnel["outcomes"]["VERIFIED_READY"] += 1
-            print(f"[HUNTER CANDIDATE] {domain} | VERIFIED_READY")
+            print(f"[HUNTER CANDIDATE] {domain} | MX_PASS | COUNTRY_PASS | AWAITING_CRM_QUALIFICATION")
             results.append({
                     "business_name": item.get("title", domain).split(" - ")[0][:120],
                     "domain": domain,
@@ -882,10 +880,7 @@ def _discover_overpass_website_leads(city, category, limit):
                 "is_verified_b2b": source.get("source_type") == "public_contact_page",
                 "status": "VERIFIED_READY", "candidate_outcome": "VERIFIED_READY",
             })
-            funnel["verified_ready"] += 1
-            outcomes = funnel.setdefault("outcomes", {})
-            outcomes["VERIFIED_READY"] = int(outcomes.get("VERIFIED_READY", 0) or 0) + 1
-            print(f"[OVERPASS CANDIDATE] {domain} | MX_PASS | POSTAL_PASS | VERIFIED_READY")
+            print(f"[OVERPASS CANDIDATE] {domain} | MX_PASS | POSTAL_PASS | AWAITING_CRM_QUALIFICATION")
             break
     print(f"[OVERPASS] {city} {category}: {len(leads)} candidates passed DNS MX and US postal gates.")
     return leads[:limit]
