@@ -28,9 +28,10 @@ class TestConversionUpgradeAssets(unittest.TestCase):
         self.assertIn('<link rel="canonical" href="https://ummehiba290-dev.github.io/web-audit/">', html)
         match = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
         self.assertIsNotNone(match)
-        graph = json.loads(match.group(1))
-        types = {item["@type"] for item in graph["@graph"]}
-        self.assertTrue({"Organization", "Service"}.issubset(types))
+        schema = json.loads(match.group(1))
+        self.assertEqual(schema.get("@type"), "WebApplication")
+        self.assertEqual(schema.get("publisher", {}).get("@type"), "Organization")
+        self.assertEqual(schema.get("mainEntity", {}).get("@type"), "Service")
 
     def test_case_studies_are_clearly_marked_as_illustrative_not_testimonials(self):
         html = (ROOT / "index.html").read_text(encoding="utf-8")
