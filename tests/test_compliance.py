@@ -175,7 +175,10 @@ class TestOutreachCompliance(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("documented", reason)
 
-    @patch.dict(os.environ, {"OUTREACH_APPROVED_COUNTRIES": "United Kingdom", **ADDRESS_ENV})
+    @patch.dict(os.environ, {"OUTREACH_APPROVED_COUNTRIES": "United Kingdom", **ADDRESS_ENV,
+                         "UK_B2B_LIA_POLICY_APPROVED": "true",
+                         "UK_B2B_LIA_REVIEWER": "Compliance Owner",
+                         "UK_B2B_LIA_REVIEWED_AT": "2026-12-10"})
     def test_allows_uk_corporate_with_documented_lia(self):
         lead = {
             "country_code": "GB", "country_verified": True,
