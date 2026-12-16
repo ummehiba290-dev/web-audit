@@ -468,8 +468,14 @@ def discover_verified_leads(query: str = "small businesses needing web developme
             domain = extract_actual_domain(link)
             title = str(item.get("title", "") or "")
             snippet = str(item.get("snippet", "") or "")
-            if (not domain or domain in seen_domains
-                    or not is_local_smb_result(domain, title, snippet)
+            if not domain:
+                continue
+            if domain in seen_domains or domain in known_domains:
+                funnel["duplicates"] += 1
+                funnel["outcomes"]["DUPLICATE"] += 1
+                print(f"[HUNTER CANDIDATE] {domain} | DUPLICATE")
+                continue
+            if (not is_local_smb_result(domain, title, snippet)
                     or any(domain == x or domain.endswith("." + x) for x in
                            ("google.com", "bing.com", "facebook.com", "instagram.com", "linkedin.com", "wikipedia.org"))):
                 continue
