@@ -226,8 +226,9 @@ def verify_us_secondary_evidence(domain: str, official_page: str,
         except (ValueError, TypeError):
             continue
     if postal_addresses:
-        return {"country": "US", "country_name": "United States",
-                "country_verified": True, "country_source": "official_site_schema_postal_address"}
+        return {"country": "US", "country_code": "us", "country_name": "United States",
+                "country_verified": True, "postal_verified": True,
+                "country_source": "official_site_schema_postal_address"}
 
     # First-party visible address fallback: city, full state or valid USPS code,
     # followed by a 5-digit ZIP (optionally ZIP+4). No phone or TLD inference.
@@ -251,8 +252,9 @@ def verify_us_secondary_evidence(domain: str, official_page: str,
         re.I,
     )
     if city_state_zip.search(address_text):
-        return {"country": "US", "country_name": "United States",
-                "country_verified": True, "country_source": "official_site_city_state_zip"}
+        return {"country": "US", "country_code": "us", "country_name": "United States",
+                "country_verified": True, "postal_verified": True,
+                "country_source": "official_site_city_state_zip"}
 
     # Context is only corroborative; the exact target city/state must also appear
     # as a contiguous postal address on the official first-party page.
@@ -260,9 +262,11 @@ def verify_us_secondary_evidence(domain: str, official_page: str,
     if pair:
         city, state = pair.group(1).strip(), pair.group(2).strip()
         if re.search(rf"\b{re.escape(city)}\s*,\s*{re.escape(state)}\s+\d{5}(?:-\d{4})?\b", address_text, re.I):
-            return {"country": "US", "country_name": "United States",
-                    "country_verified": True, "country_source": "official_site_city_state_zip_target"}
-    return {"country": "", "country_name": "", "country_verified": False, "country_source": ""}
+            return {"country": "US", "country_code": "us", "country_name": "United States",
+                    "country_verified": True, "postal_verified": True,
+                    "country_source": "official_site_city_state_zip_target"}
+    return {"country": "", "country_code": "", "country_name": "",
+            "country_verified": False, "postal_verified": False, "country_source": ""}
 
 def verify_business_country(domain: str, public_address: str) -> dict:
     """Return separate TLD hint and auditable structured address evidence."""
