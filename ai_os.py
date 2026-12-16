@@ -311,6 +311,23 @@ def _normalize_candidate_evidence(candidate: dict) -> dict:
     return candidate
 
 
+def _is_verified_ready_discovery_candidate(candidate: dict, suppressed: Optional[set] = None) -> bool:
+    """Require explicit US postal, DNS-MX, and suppression checks for CRM qualification."""
+    if not isinstance(candidate, dict):
+        return False
+    _normalize_candidate_evidence(candidate)
+    suppressed = {str(value).strip().lower() for value in (suppressed or set())}
+    email_addr = str(candidate.get("email", "")).strip().lower()
+    return bool(
+        candidate.get("candidate_outcome") == "VERIFIED_READY"
+        and candidate.get("country_verified") is True
+        and candidate.get("postal_verified") is True
+        and candidate.get("country_code") == "us"
+        and candidate.get("mx_verified") is True
+        and email_addr and email_addr not in suppressed
+    )
+
+
 def merge_discovered_prospects(
     prospect_pool: list,
     discovered: list,
@@ -822,14 +839,7 @@ def run_agency_cycle() -> Dict[str, Any]:
     for _candidate in prospect_pool:
         if not isinstance(_candidate, dict):
             continue
-        if (
-            _candidate.get("candidate_outcome") == "VERIFIED_READY"
-            and _candidate.get("country_verified") is True
-            and _candidate.get("postal_verified") is True
-            and str(_candidate.get("country_code", "")).upper() == "US"
-            and (_candidate.get("mx_verified") is True or _candidate.get("email_mx_verified") is True)
-            and str(_candidate.get("email", "")).strip().lower() not in suppressed
-        ):
+        if _is_verified_ready_discovery_candidate(_candidate, suppressed):
             _candidate["status"] = "VERIFIED_READY"
             _candidate["outreach_ready"] = False
             _candidate["outreach_readiness_reason"] = "Discovery gates passed; dispatch authorization remains separate"
