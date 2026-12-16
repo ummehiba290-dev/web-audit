@@ -718,7 +718,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
         key: LAST_DISCOVERY_HOLD_REASONS.get(key, 0) + value
         for key, value in hold_reason_counts.items()
     })
-    for key in ("searched", "domains_crawled", "emails_found", "mx_passed", "country_verified", "duplicates", "verified_ready"):
+    for key in ("searched", "domains_crawled", "emails_found", "mx_passed", "country_verified", "duplicates"):
         LAST_CANDIDATE_FUNNEL[key] = int(LAST_CANDIDATE_FUNNEL.get(key, 0) or 0) + int(funnel.get(key, 0) or 0)
     outcomes = LAST_CANDIDATE_FUNNEL.setdefault("outcomes", {})
     for key, value in funnel["outcomes"].items():
