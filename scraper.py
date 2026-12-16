@@ -258,7 +258,9 @@ def _first_party_us_postal_fields(page: str) -> dict:
             continue
     # Visible first-party address: street, city, state code/name and ZIP.
     text = re.sub(r"<[^>]+>", " ", str(page or ""))
-    match = re.search(r"(?P<street>\d{1,6}\s+[A-Za-z0-9.'# -]{2,80}),\s*(?P<city>[A-Za-z .'-]{2,48}),\s*(?P<state>[A-Z]{2})\s+(?P<zip>\d{5}(?:-\d{4})?)\b", text)
+    state_names = "Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming"
+    state_pattern = r"(?:[A-Z]{2}|" + state_names + r")"
+    match = re.search(r"(?P<street>\d{1,6}\s+[A-Za-z0-9.'# -]{2,80}),\s*(?P<city>[A-Za-z .'-]{2,48}),\s*(?P<state>" + state_pattern + r")\s+(?P<zip>\d{5}(?:-\d{4})?)\b", text, re.I)
     if match:
         return {"address": match.group("street"), "city": match.group("city"), "state": match.group("state"), "postcode": match.group("zip"), "country_code": "us"}
     return {}
