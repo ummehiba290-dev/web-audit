@@ -147,5 +147,117 @@ class TestOverpassCrmEvidenceNormalization(unittest.TestCase):
         self.assertEqual(funnel["verified_ready"], final["total_cycle_verified_ready"])
 
 
+    def test_full_hunter_cycle_ingests_ten_overpass_candidates_before_final_funnel(self):
+        import contextlib
+        import io
+        import json
+        from unittest.mock import patch
+
+        valid_candidates = [
+            {
+                "business_name": f"Overpass SMB {i}",
+                "domain": f"overpass{i}.example",
+                "email": f"contact@overpass{i}.example",
+                "candidate_outcome": "VERIFIED_READY",
+                "status": "VERIFIED_READY",
+                "discovery_source": "openstreetmap_overpass_website_tag",
+                "country_code": "us",
+                "country_verified": True,
+                "postal_verified": True,
+                "mx_verified": True,
+                "subscriber_type": "corporate",
+            }
+            for i in range(10)
+        ]
+        missing_postal = dict(valid_candidates[0], domain="missingpostal.example",
+                              email="contact@missingpostal.example", postal_verified=False)
+        missing_mx = dict(valid_candidates[1], domain="missingmx.example",
+                          email="contact@missingmx.example", mx_verified=False)
+        discoveries = valid_candidates + [missing_postal, missing_mx]
+
+        class FakeGuard:
+            def __init__(self):
+                self.state = {
+                    "leads": [], "prospect_pool": [], "suppression_list": [],
+                    "outreach_attempts": [], "metrics": {},
+                }
+
+            def load_crm_state(self):
+                return self.state
+
+            def save_crm_state(self, _state):
+                return "agency_memory.enc"
+
+            def export_public_metrics(self, _state):
+                return {}
+
+        class FakeCommander:
+            audit_mode = True
+
+            def fetch_inbound_replies(self):
+                return []
+
+        guard = FakeGuard()
+        discovery_calls = {"count": 0}
+
+        def fake_discover_with_fallback(primary, fallback, events, label):
+            discovery_calls["count"] += 1
+            if discovery_calls["count"] == 1:
+                # Simulate scraper discovery telemetry attempting to report an
+                # intermediate READY count; the CRM finalizer must overwrite it.
+                ai_os.LAST_CANDIDATE_FUNNEL.update({
+                    "searched": 12, "domains_crawled": 12, "emails_found": 12,
+                    "mx_passed": 12, "country_verified": 12, "duplicates": 0,
+                    "verified_ready": 99, "outcomes": {},
+                })
+                return discoveries
+            return []
+
+        ramp = {
+            "daily_cap": 24, "stage": "test", "quality_ok": True,
+            "sent_30d": 0, "bounce_rate": 0, "opt_out_rate": 0,
+        }
+        output = io.StringIO()
+        with (
+            patch.object(ai_os, "CryptoGuard", return_value=guard),
+            patch.object(ai_os, "EmailCommander", return_value=FakeCommander()),
+            patch.object(ai_os, "get_serpapi_account_info", return_value={}),
+            patch.object(ai_os, "discover_with_fallback", side_effect=fake_discover_with_fallback),
+            patch.object(ai_os, "discover_osm_b2b_leads", return_value=[]),
+            patch.object(ai_os, "check_outreach_compliance", return_value=(True, "policy passed")),
+            patch.object(ai_os, "audit_website", return_value={"reachable": False}),
+            patch.object(ai_os, "refresh_us_prospect_evidence", return_value={}),
+            patch.object(ai_os, "evaluate_email_ramp", return_value=ramp),
+            patch.object(ai_os, "rolling_attempts_in_last_24h", return_value=0),
+            patch.object(ai_os, "reconcile_ghost_bounces", return_value=0),
+            patch.object(ai_os, "send_cycle_telemetry"),
+            contextlib.redirect_stdout(output),
+        ):
+            ai_os.run_agency_cycle()
+
+        crm_pool = guard.state["prospect_pool"]
+        ready = [item for item in crm_pool if item.get("crm_qualification_status") == "VERIFIED_READY"]
+        held = [item for item in crm_pool if item.get("crm_qualification_status") == "HELD"]
+        self.assertEqual(len(ready), 10)
+        self.assertTrue(all(item.get("status") == "VERIFIED_READY" for item in ready))
+        self.assertEqual(len(held), 2)
+        self.assertEqual({item["domain"] for item in held},
+                         {"missingpostal.example", "missingmx.example"})
+        self.assertEqual(ai_os.LAST_CANDIDATE_FUNNEL["verified_ready"], 10)
+        self.assertEqual(sum(item.get("status") == "VERIFIED_READY" for item in crm_pool), 10)
+        self.assertIn("real sends: 0", output.getvalue())
+
+        final_line = next(
+            line for line in output.getvalue().splitlines()
+            if line.startswith("[CRM FINAL STATE SUMMARY] ")
+        )
+        final_summary = json.loads(final_line.split(" ", 4)[4])
+        self.assertEqual(final_summary["newly_qualified_ready"], 10)
+        self.assertEqual(final_summary["total_cycle_verified_ready"], 10)
+        self.assertEqual(final_summary["total_ready_in_crm"], 10)
+        self.assertEqual(ai_os.LAST_CANDIDATE_FUNNEL["verified_ready"],
+                         final_summary["total_cycle_verified_ready"])
+
+
 if __name__ == "__main__":
     unittest.main()
