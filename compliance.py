@@ -91,13 +91,22 @@ def _verified_osm_country(lead: dict) -> str:
         "official_site_city_state_target",
     )
     if source.startswith(first_party_us_sources):
-        # This contract intentionally accepts scraper.py's exact first-party
-        # provenance even when Nominatim returned an empty result. A ccTLD,
-        # bare country field, or generic website claim is not sufficient.
+        # Explicit on-page state/ZIP and structured-address evidence are accepted;
+        # a ccTLD, bare country field, or generic website claim is not sufficient.
         if normalise_country(code) not in {"united states", "us", "usa"}:
             return ""
-        if lead.get("country_verified") is not True:
+        if lead.get("country_verified") is not True or lead.get("postal_verified") is not True:
             return ""
+        return "united states"
+    # Overpass POI website-tag discovery is accepted only when the candidate
+    # carries the exact discovery provenance plus independently verified postal
+    # and DNS-MX evidence. A bare ISO country code never qualifies.
+    if (
+        lead.get("discovery_source") == "openstreetmap_overpass_website_tag"
+        and normalise_country(code) in {"united states", "us", "usa"}
+        and lead.get("postal_verified") is True
+        and (lead.get("mx_verified") is True or lead.get("email_mx_verified") is True)
+    ):
         return "united states"
     return ""
 
