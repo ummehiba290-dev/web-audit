@@ -22,6 +22,16 @@ from followup_manager import cancel_pending_followups, schedule_followups, due_f
 CYCLE_SEND_CAP = 2
 MAX_SENDS_PER_CYCLE = 2
 
+def hunter_ingest_only_enabled() -> bool:
+    """True when Hunter must prepare dispatch-ready CRM without any mail I/O."""
+    return os.getenv("HUNTER_INGEST_ONLY", "").strip().lower() in {"1", "true", "yes"}
+
+
+def live_dispatch_enabled(commander) -> bool:
+    """Separate live CRM qualification from authorization to contact prospects."""
+    return not commander.audit_mode and not hunter_ingest_only_enabled()
+
+
 
 class IntentResult(str):
     """String intent result with legacy comparison aliases for existing integrations."""
@@ -686,7 +696,11 @@ def run_agency_cycle() -> Dict[str, Any]:
     guard = CryptoGuard()
     crm_state = guard.load_crm_state()
     commander = EmailCommander()
-    if commander.audit_mode:
+    hunter_ingest_only = hunter_ingest_only_enabled()
+    dispatch_enabled = live_dispatch_enabled(commander)
+    if hunter_ingest_only:
+        recovery.observe("Closer", "HEALTHY", "Hunter ingestion-only mode; Gmail/SMTP/IMAP are disabled")
+    elif commander.audit_mode:
         recovery.observe("Closer", "HEALTHY", "audit mode; no live dispatch permitted")
     elif not commander.verify_connectivity():
         recovery.observe("Closer", "BLOCKED", "Gmail authentication failed; no live dispatch")
@@ -696,10 +710,14 @@ def run_agency_cycle() -> Dict[str, Any]:
     suppression = crm_state.setdefault("suppression_list", [])
     if "press@roofingcontractors.org" not in {str(x).strip().lower() for x in suppression}:
         suppression.append("press@roofingcontractors.org")
-    inbound_stats = process_inbound_replies(commander, crm_state)
-    # Commit bounce suppressions before any subsequent outbound SMTP action.
-    guard.save_crm_state(crm_state)
-    followup_stats = dispatch_due_followups(commander, crm_state, max_sends=CYCLE_SEND_CAP)
+    if hunter_ingest_only:
+        inbound_stats = {"replies_processed": 0, "duplicates_skipped": 0}
+        followup_stats = {"sent": 0, "cancelled": 0}
+    else:
+        inbound_stats = process_inbound_replies(commander, crm_state)
+        # Commit bounce suppressions before any subsequent outbound SMTP action.
+        guard.save_crm_state(crm_state)
+        followup_stats = dispatch_due_followups(commander, crm_state, max_sends=CYCLE_SEND_CAP)
     print(f"[*] Inbound replies: {inbound_stats['replies_processed']} | Duplicates skipped: {inbound_stats['duplicates_skipped']}")
 
     # SerpApi has a bounded monthly allowance. Reserve a margin for the no-send
@@ -1064,7 +1082,7 @@ def run_agency_cycle() -> Dict[str, Any]:
             or domain in attempted_domains
         ):
             continue
-        if not commander.audit_mode and send_attempts_this_cycle >= cycle_cap:
+        if dispatch_enabled and send_attempts_this_cycle >= cycle_cap:
             print(f"[CYCLE CAP] Safe send cap reached ({cycle_cap}); remaining candidates stay queued.")
             break
         prospects_reviewed_this_cycle += 1
@@ -1160,7 +1178,7 @@ def run_agency_cycle() -> Dict[str, Any]:
             lead["status"] = "READY_FOR_DISPATCH"
             lead["ready_for_dispatch_at"] = datetime.now(timezone.utc).isoformat()
         attempt = None
-        if not commander.audit_mode:
+        if dispatch_enabled:
             attempt = {
                 "email": email_addr,
                 "domain": domain,
@@ -1176,9 +1194,13 @@ def run_agency_cycle() -> Dict[str, Any]:
             # Save before sending so retries/crashes cannot silently duplicate outreach.
             guard.save_crm_state(crm_state)
 
-        success = commander.dispatch_cold_email(email_addr, pitch["subject"], pitch["body"])
+        if hunter_ingest_only:
+            success = None
+            print("[HUNTER INGEST ONLY] Candidate retained as READY_FOR_DISPATCH; no email transport invoked.")
+        else:
+            success = commander.dispatch_cold_email(email_addr, pitch["subject"], pitch["body"])
         # Audit simulations are never recorded as real sends or real leads.
-        if success and not commander.audit_mode:
+        if success and dispatch_enabled:
             sent_at = datetime.now(timezone.utc).isoformat()
             attempt["message_id"] = str(getattr(commander, "last_message_id", "") or "")
             attempt["status"] = "SENT"
@@ -1194,12 +1216,12 @@ def run_agency_cycle() -> Dict[str, Any]:
             prospect_pool = remove_prospect_from_pool(prospect_pool, email_addr, domain)
             crm_state["prospect_pool"] = prospect_pool
             pitched_this_cycle += 1
-        elif not success and not commander.audit_mode:
+        elif success is False and dispatch_enabled:
             attempt["status"] = "FAILED"
             attempt["failed_at"] = datetime.now(timezone.utc).isoformat()
             lead["status"] = "SEND_FAILED"
             lead["outreach_ready"] = False
-        elif success:
+        elif success and commander.audit_mode:
             print(f"[AUDIT ONLY] Would contact {email_addr}; no CRM send record created.")
 
     recovery.complete_if_started("Strategist", "cycle completed without an eligible lead requiring a draft")
