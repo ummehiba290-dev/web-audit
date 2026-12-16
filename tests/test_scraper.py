@@ -314,6 +314,10 @@ class TestRun163Regressions(unittest.TestCase):
 
 
 class TestOverpassWebsiteFirst(unittest.TestCase):
+    def setUp(self):
+        scraper._CYCLE_CRAWLED_DOMAINS.clear()
+        scraper.LAST_CANDIDATE_FUNNEL.clear()
+
     def test_bing_parser_only_accepts_organic_b_algo_heading_links(self):
         from discovery_fallback import _Parser
         parser = _Parser("bing")
