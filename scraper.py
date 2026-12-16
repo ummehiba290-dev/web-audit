@@ -730,9 +730,14 @@ def discover_verified_leads(query: str = "small businesses needing web developme
 
 
 
+# Ordered high-availability public mirrors. Each request is bounded to 12s;
+# transient HTTP failures/timeouts immediately advance to the next mirror.
+OVERPASS_TIMEOUT_SECONDS = 12
 OVERPASS_ENDPOINTS = (
     "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.openstreetmap.ru/cgi/interpreter",
     "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 )
 _US_CITY_BBOX = {
@@ -788,7 +793,7 @@ def _discover_overpass_website_leads(city, category, limit):
             request = urllib.request.Request(endpoint, data=urllib.parse.urlencode({"data": query}).encode("utf-8"), method="POST",
                 headers={"User-Agent": "UmmehibaLeadResearch/1.0 (+https://ummehiba290-dev.github.io/portfolio/)",
                          "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"})
-            with safe_urlopen(request, timeout=35) as response:
+            with safe_urlopen(request, timeout=OVERPASS_TIMEOUT_SECONDS) as response:
                 status = getattr(response, "status", 200)
                 body = response.read(4_000_000).decode("utf-8", errors="replace")
             if status in (202, 403, 429) or status >= 500:
@@ -886,6 +891,42 @@ def _discover_overpass_website_leads(city, category, limit):
             break
     print(f"[OVERPASS] {city} {category}: {len(leads)} candidates passed DNS MX and US postal gates.")
     return leads[:limit]
+
+
+def discover_overpass_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
+    """Harvest official OSM website tags through rotating Overpass mirrors.
+
+    This is discovery only: every candidate still needs first-party US postal
+    evidence and a live DNS MX check before it can enter CRM qualification.
+    """
+    try:
+        requested = max(0, min(int(limit), 10))
+    except (TypeError, ValueError):
+        requested = 0
+    if requested == 0:
+        return []
+    markets = (
+        ("Houston, Texas", "dentist"),
+        ("Seattle, Washington", "clinic"),
+        ("Denver, Colorado", "roofer"),
+        ("Fort Worth, Texas", "electrician"),
+        ("Columbus, Ohio", "accountant"),
+    )
+    collected = []
+    seen = set()
+    for city, category in markets:
+        if len(collected) >= requested:
+            break
+        for lead in _discover_overpass_website_leads(city, category, requested - len(collected)):
+            key = (str(lead.get("email", "")).strip().lower(),
+                   str(lead.get("domain", "")).strip().lower())
+            if key[0] and key not in seen:
+                seen.add(key)
+                collected.append(lead)
+                if len(collected) >= requested:
+                    break
+    print(f"[OVERPASS HUNTER] {len(collected)}/{requested} candidates passed DNS MX and first-party US postal verification.")
+    return collected[:requested]
 
 
 def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
