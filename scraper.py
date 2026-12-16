@@ -1224,7 +1224,7 @@ def discover_osm_b2b_leads(limit: int = 10) -> List[Dict[str, Any]]:
                 "country_verified": True,
                 "postal_verified": bool(
                     secondary_country.get("postal_verified") is True
-                    or (osm_country_verified and road and re.fullmatch(r"\\d{5}(?:-\\d{4})?", str(addr.get("postcode") or "").strip()))
+                    or (osm_country_verified and road and re.fullmatch(r"\d{5}(?:-\d{4})?", str(addr.get("postcode") or "").strip()))
                 ),
                 "country_source": country_source,
                 "public_business_address": public_address[:500],
