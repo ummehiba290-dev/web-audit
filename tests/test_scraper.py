@@ -175,5 +175,43 @@ class TestScraperResilience(unittest.TestCase):
         mocked_contacts.assert_called_once_with("https://dcdentalclinic.com")
 
 
+    @patch.object(scraper, "is_valid_email_and_mx", return_value=True)
+    @patch.object(scraper, "crawl_domain_contacts", return_value=[
+        {"email": "office@houstondental.example", "source_url": "https://houstondental.example/contact",
+         "source_type": "public_contact_page"}
+    ])
+    @patch.object(scraper, "verify_business_country", return_value={
+        "country": "US", "country_name": "United States", "country_verified": True,
+        "country_source": "public_postal_address", "country_tld_hint": "",
+        "country_tld_hint_only": False,
+    })
+    @patch.object(scraper, "_public_postal_address_from_site",
+                  return_value="1200 Main St, Houston, TX 77002, US")
+    @patch.object(scraper, "_country_and_subscriber_type_from_site",
+                  return_value=("US", "corporate"))
+    @patch.object(scraper, "duckduckgo_search_payload")
+    def test_bing_live_result_html_link_parsing_reaches_canonical_domain_crawler(
+        self, search, _site_type, _address, _country, contacts, _mx
+    ):
+        import base64
+        target = "https://www.houstondental.example/contact?utm_source=bing"
+        encoded = base64.urlsafe_b64encode(target.encode()).decode().rstrip("=")
+        bing_link = "https://www.bing.com/ck/a?u=a1" + encoded
+        search.return_value = {"provider": "bing", "organic_results": [{
+            "link": bing_link, "title": "Houston Dental Clinic",
+            "snippet": "Independent dentist"
+        }]}
+        scraper.LAST_CANDIDATE_FUNNEL.clear()
+        leads = scraper.discover_verified_leads(
+            "dentist Houston TX", limit=2, use_serpapi=False
+        )
+        self.assertEqual(len(leads), 1)
+        self.assertEqual(leads[0]["domain"], "houstondental.example")
+        self.assertEqual(leads[0]["status"], "VERIFIED_READY")
+        contacts.assert_called_once_with("https://houstondental.example")
+        self.assertEqual(scraper.LAST_CANDIDATE_FUNNEL["domains_crawled"], 1)
+        scraper.LAST_CANDIDATE_FUNNEL.clear()
+
+
 if __name__ == "__main__":
     unittest.main()
