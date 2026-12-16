@@ -71,8 +71,8 @@ class EmailCommander:
 
     def verify_connectivity(self) -> bool:
         """Verify Gmail SMTP and IMAP authentication without sending a message."""
-        if self.audit_mode:
-            return True
+        # This method performs authentication only; it never sends mail.
+        # Run it in audit mode too so a no-send preflight proves real connectivity.
         if not self.user or not self.password:
             print("[EMAIL PREFLIGHT] Gmail credentials missing; live sending blocked.")
             return False
