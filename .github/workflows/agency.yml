@@ -35,7 +35,8 @@ concurrency:
 
 jobs:
   sales-engine-cycle:
-    if: github.event_name != 'pull_request'
+    needs: hunter-smoke
+    if: always() && github.event_name != 'pull_request' && (needs.hunter-smoke.result == 'success' || needs.hunter-smoke.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
@@ -247,6 +248,16 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+      - name: Restore encrypted CRM state before discovery
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            agency_memory.enc
+            country_cache.json
+          key: crm-memory-main-${{ github.run_id }}-hunter
+          restore-keys: |
+            crm-memory-main-
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
@@ -294,6 +305,15 @@ jobs:
           BOSS_DISCORD: ${{ secrets.BOSS_DISCORD }}
           BOSS_DISCORD_WEBHOOK: ${{ secrets.BOSS_DISCORD_WEBHOOK }}
         run: python ai_os.py
+
+      - name: Save encrypted CRM state for downstream preflight and closer
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            agency_memory.enc
+            country_cache.json
+          key: crm-memory-main-${{ github.run_id }}-hunter
 
   # Public metrics are deliberately not pushed from scheduled runs: this avoids
       # concurrent commits and keeps the workflow token read-only.
