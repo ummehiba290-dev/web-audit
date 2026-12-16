@@ -31,7 +31,7 @@ class DiscoveryHardeningTests(unittest.TestCase):
     def test_discovery_readiness_requires_verified_us_and_mx(self, compliance):
         candidate = {
             "country_code": "US", "country_verified": True,
-            "email_mx_verified": True, "email": "contact@example.org",
+            "postal_verified": True, "email_mx_verified": True, "email": "contact@example.org",
         }
         self.assertTrue(is_dispatch_ready_us_discovery_candidate(candidate))
         candidate["country_code"] = "GB"
