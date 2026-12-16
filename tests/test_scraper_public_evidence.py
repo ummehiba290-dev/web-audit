@@ -81,7 +81,7 @@ class TestScraperPublicEvidence(unittest.TestCase):
     def test_refresh_held_us_dentist_with_jsonld_and_custom_mx_email(self, fetch, _osm, _mx):
         fetch.return_value = '''<title>Acme Dental Clinic</title>
         <script type="application/ld+json">
-        {"@type":"Dentist","address":{"@type":"PostalAddress","addressCountry":"US"}}
+        {"@type":"Dentist","address":{"@type":"PostalAddress","streetAddress":"1200 Main Street","addressLocality":"Houston","addressRegion":"TX","postalCode":"77002","addressCountry":"US"}}
         </script>'''
         lead = {
             "domain": "acmedental.com",
