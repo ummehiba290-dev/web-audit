@@ -82,9 +82,6 @@ class TestProductionPreflight(unittest.TestCase):
         ))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_canonical_london_address_is_default_but_requires_operator_attestation(self):
         from unittest.mock import patch
         with patch.dict("os.environ", {}, clear=True):
@@ -115,3 +112,7 @@ if __name__ == "__main__":
         smtp.login.assert_called_once()
         imap.login.assert_called_once()
         smtp.send_message.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()
