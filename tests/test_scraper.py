@@ -152,8 +152,9 @@ class TestScraperResilience(unittest.TestCase):
     @patch.object(scraper, "_fetch_text", return_value="<html>Dental clinic</html>")
     @patch.object(scraper, "_country_and_subscriber_type_from_site", return_value=("US", "corporate"))
     @patch.object(scraper, "safe_urlopen")
+    @patch.object(scraper, "_discover_overpass_website_leads", return_value=[])
     def test_osm_direct_website_tag_enters_us_verified_crawler_candidate(
-        self, mocked_open, _site_type, _page, mocked_contacts, _mx
+        self, _overpass, mocked_open, _site_type, _page, mocked_contacts, _mx
     ):
         class OSMResponse:
             status = 200
@@ -163,18 +164,23 @@ class TestScraperResilience(unittest.TestCase):
                 import json
                 return json.dumps([{
                     "name": "DC Dental Clinic",
-                    "address": {"city": "Houston", "state": "Texas",
-                                "postcode": "77002", "country_code": "us"},
+                    "address": {
+                        "house_number": "1200", "road": "Main St",
+                        "city": "Houston", "state": "Texas",
+                        "postcode": "77002", "country_code": "us"
+                    },
                     "extratags": {"website": "https://dcdentalclinic.com"},
                     "osm_type": "node", "osm_id": 12345
                 }]).encode()
         mocked_open.return_value = OSMResponse()
-        leads = scraper._discover_overpass_website_leads("Houston, Texas", "dentist", 2)
+        leads = scraper.discover_osm_b2b_leads(limit=2)
         self.assertEqual(len(leads), 1)
         self.assertEqual(leads[0]["domain"], "dcdentalclinic.com")
         self.assertTrue(leads[0]["country_verified"])
         self.assertEqual(leads[0]["country_code"], "us")
         self.assertEqual(leads[0]["country_source"], "openstreetmap_nominatim_poi_address")
+        self.assertTrue(leads[0]["postal_verified"])
+        self.assertEqual(leads[0]["discovery_source"], "openstreetmap_nominatim_search_api")
         mocked_contacts.assert_called_once_with("https://dcdentalclinic.com")
 
 
