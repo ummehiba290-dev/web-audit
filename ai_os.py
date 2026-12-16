@@ -677,12 +677,12 @@ def dispatch_due_followups(
             lead["last_follow_up_date"] = now.isoformat()
             remaining -= 1
             sent += 1
-            # Never send both cadence touches to the same prospect in one cycle.
-            break
             if step == "FINAL_BREAKUP":
                 lead["status"] = "ARCHIVED"
                 lead["archived_at"] = now.isoformat()
                 cancelled += cancel_pending_followups(lead, "FINAL_NOTICE_SENT")
+            # Never send both cadence touches to the same prospect in one cycle.
+            break
     return {"sent": sent, "cancelled": cancelled}
 
 
