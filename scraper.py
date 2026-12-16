@@ -693,7 +693,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
                     ),
                     "city": "",
                     "country": country_evidence["country"],
-                    "country_code": country_evidence["country"],
+                    "country_code": str(country_evidence["country"] or "").lower(),
                     "country_name": country_evidence["country_name"],
                     "country_verified": country_evidence["country_verified"],
                     "postal_verified": bool(country_evidence["country_verified"]),
