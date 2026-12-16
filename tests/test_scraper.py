@@ -413,7 +413,7 @@ class TestOverpassMirrorRotation(unittest.TestCase):
             [call.args[0].full_url for call in mocked_open.call_args_list],
             list(scraper.OVERPASS_ENDPOINTS[:3]),
         )
-        self.assertTrue(all(call.kwargs["timeout"] == 12 for call in mocked_open.call_args_list))
+        self.assertTrue(all(call.kwargs["timeout"] == 30 for call in mocked_open.call_args_list))
 
     @patch.object(scraper, "safe_urlopen")
     def test_overpass_timeout_rotates_to_next_mirror(self, mocked_open):
@@ -430,8 +430,8 @@ class TestOverpassMirrorRotation(unittest.TestCase):
             [],
         )
         self.assertEqual(mocked_open.call_count, 2)
-        self.assertEqual(mocked_open.call_args_list[0].kwargs["timeout"], 12)
-        self.assertEqual(mocked_open.call_args_list[1].kwargs["timeout"], 12)
+        self.assertEqual(mocked_open.call_args_list[0].kwargs["timeout"], 30)
+        self.assertEqual(mocked_open.call_args_list[1].kwargs["timeout"], 30)
 
 
 class TestOverpassProductionRegressions(unittest.TestCase):
