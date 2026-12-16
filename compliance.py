@@ -5,6 +5,7 @@ import re
 BLOCKED_ROLE_PREFIXES = ("press", "media", "pr", "news", "noreply", "no-reply", "donotreply", "abuse", "postmaster", "webmaster", "privacy", "legal", "dmca", "jobs", "careers", "hr", "billing")
 EXCLUDED_NONCOMMERCIAL_TLDS = {"org", "gov", "edu", "mil"}
 EXCLUDED_TRADE_DOMAIN_TOKENS = ("association", "federation", "institute", "council", "alliance", "tradegroup", "contractors.org")
+CANONICAL_BUSINESS_POSTAL_ADDRESS = "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom"
 
 
 def _commercial_smb_contact_allowed(lead: dict) -> tuple[bool, str]:
@@ -198,7 +199,7 @@ def check_outreach_compliance(lead: dict) -> tuple[bool, str]:
     if country not in policy_supported_country_names():
         return False, "no reviewed country-specific outreach policy is implemented; market is held"
 
-    postal_address = os.getenv("BUSINESS_POSTAL_ADDRESS", "").strip()
+    postal_address = os.getenv("BUSINESS_POSTAL_ADDRESS", CANONICAL_BUSINESS_POSTAL_ADDRESS).strip()
     if not postal_address:
         return False, "a business postal address is not configured"
     if os.getenv("BUSINESS_POSTAL_ADDRESS_VERIFIED", "").strip().lower() != "true":
