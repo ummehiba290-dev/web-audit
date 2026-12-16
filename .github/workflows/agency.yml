@@ -95,8 +95,8 @@ jobs:
           SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
           SERPAPI_MONTHLY_SEARCH_CAP: ${{ vars.SERPAPI_MONTHLY_SEARCH_CAP }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY }}
-          GEMINI_MODEL: gemini-2.5-flash
-          GEMINI_FALLBACK_MODELS: gemini-2.0-flash,gemini-3.5-flash-lite
+          GEMINI_MODEL: gemini-3.8-flash
+          GEMINI_FALLBACK_MODELS: gemini-3.5-flash-lite,gemini-3.5-flash-lite
           GEMINI_CLIENT_DATA_ALLOWED: ${{ vars.GEMINI_CLIENT_DATA_ALLOWED }}
           DISCORD_BOSS_WEBHOOK: ${{ secrets.DISCORD_BOSS_WEBHOOK }}
           DEAL_LOCK_WEBHOOK: ${{ secrets.DEAL_LOCK_WEBHOOK }}
@@ -131,8 +131,8 @@ jobs:
           SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
           SERPAPI_MONTHLY_SEARCH_CAP: ${{ vars.SERPAPI_MONTHLY_SEARCH_CAP }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY }}
-          GEMINI_MODEL: gemini-2.5-flash
-          GEMINI_FALLBACK_MODELS: gemini-2.0-flash,gemini-3.5-flash-lite
+          GEMINI_MODEL: gemini-3.8-flash
+          GEMINI_FALLBACK_MODELS: gemini-3.5-flash-lite,gemini-3.5-flash-lite
           GEMINI_CLIENT_DATA_ALLOWED: ${{ vars.GEMINI_CLIENT_DATA_ALLOWED }}
           DISCORD_BOSS_WEBHOOK: ${{ secrets.DISCORD_BOSS_WEBHOOK }}
           DEAL_LOCK_WEBHOOK: ${{ secrets.DEAL_LOCK_WEBHOOK }}
@@ -162,8 +162,8 @@ jobs:
           SERPAPI_MONTHLY_SEARCH_CAP: ${{ vars.SERPAPI_MONTHLY_SEARCH_CAP }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY }}
-          GEMINI_MODEL: gemini-2.5-flash
-          GEMINI_FALLBACK_MODELS: gemini-2.0-flash,gemini-3.5-flash-lite
+          GEMINI_MODEL: gemini-3.8-flash
+          GEMINI_FALLBACK_MODELS: gemini-3.5-flash-lite,gemini-3.5-flash-lite
           GEMINI_CLIENT_DATA_ALLOWED: ${{ vars.GEMINI_CLIENT_DATA_ALLOWED }}
           DISCORD_BOSS_WEBHOOK: ${{ secrets.DISCORD_BOSS_WEBHOOK }}
           DEAL_LOCK_WEBHOOK: ${{ secrets.DEAL_LOCK_WEBHOOK }}
@@ -291,8 +291,8 @@ jobs:
           SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
           SERPAPI_MONTHLY_SEARCH_CAP: ${{ vars.SERPAPI_MONTHLY_SEARCH_CAP }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY || secrets.GEMINI_KEY }}
-          GEMINI_MODEL: gemini-2.5-flash
-          GEMINI_FALLBACK_MODELS: gemini-2.0-flash,gemini-3.5-flash-lite
+          GEMINI_MODEL: gemini-3.8-flash
+          GEMINI_FALLBACK_MODELS: gemini-3.5-flash-lite,gemini-3.5-flash-lite
           GEMINI_CLIENT_DATA_ALLOWED: ${{ vars.GEMINI_CLIENT_DATA_ALLOWED }}
           OUTREACH_APPROVED_COUNTRIES: ${{ vars.OUTREACH_APPROVED_COUNTRIES || 'US' }}
           BUSINESS_POSTAL_ADDRESS: ${{ secrets.BUSINESS_POSTAL_ADDRESS || '71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom' }}
