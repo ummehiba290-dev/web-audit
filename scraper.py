@@ -229,7 +229,7 @@ def crawl_domain_contacts(base_url: str) -> list:
 
 def _first_party_us_postal_fields(page: str) -> dict:
     """Extract complete US postal fields from first-party JSON-LD or visible address text."""
-    scripts = re.findall(r"<script\\b[^>]*type=[\"']application/ld\\+json[\"'][^>]*>(.*?)</script\\s*>", str(page or ""), flags=re.I | re.S)
+    scripts = re.findall(r"<script\b[^>]*type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script\s*>", str(page or ""), flags=re.I | re.S)
     def walk(value):
         if isinstance(value, dict):
             address = value.get("address")
@@ -240,7 +240,7 @@ def _first_party_us_postal_fields(page: str) -> dict:
                 city = str(address.get("addressLocality") or "").strip()
                 street = str(address.get("streetAddress") or "").strip()
                 postcode = str(address.get("postalCode") or "").strip()
-                if str(country).casefold() in {"us", "usa", "united states", "united states of america"} and street and city and state and re.fullmatch(r"\\d{5}(?:-\\d{4})?", postcode):
+                if str(country).casefold() in {"us", "usa", "united states", "united states of america"} and street and city and state and re.fullmatch(r"\d{5}(?:-\d{4})?", postcode):
                     return {"address": street, "city": city, "state": state, "postcode": postcode, "country_code": "us"}
             for child in value.values():
                 found = walk(child)
@@ -258,7 +258,7 @@ def _first_party_us_postal_fields(page: str) -> dict:
             continue
     # Visible first-party address: street, city, state code/name and ZIP.
     text = re.sub(r"<[^>]+>", " ", str(page or ""))
-    match = re.search(r"(?P<street>\\d{1,6}\\s+[A-Za-z0-9.'# -]{2,80}),\\s*(?P<city>[A-Za-z .'-]{2,48}),\\s*(?P<state>[A-Z]{2})\\s+(?P<zip>\\d{5}(?:-\\d{4})?)\\b", text)
+    match = re.search(r"(?P<street>\d{1,6}\s+[A-Za-z0-9.'# -]{2,80}),\s*(?P<city>[A-Za-z .'-]{2,48}),\s*(?P<state>[A-Z]{2})\s+(?P<zip>\d{5}(?:-\d{4})?)\b", text)
     if match:
         return {"address": match.group("street"), "city": match.group("city"), "state": match.group("state"), "postcode": match.group("zip"), "country_code": "us"}
     return {}
@@ -609,7 +609,7 @@ def discover_verified_leads(query: str = "small businesses needing web developme
             # Prefer first-party postal evidence extracted from any crawled page.
             postal_contact = next((source for source in email_sources if source.get("postcode") and source.get("state") and source.get("address")), None)
             if postal_contact and not country_evidence.get("country_verified"):
-                postal_text = ", ".join(str(postal_contact.get(key) or "") for key in ("address", "city", "state", "postcode", "country_code"))
+                postal_text = f"{postal_contact.get('address', '')}, {postal_contact.get('city', '')}, {postal_contact.get('state', '')} {postal_contact.get('postcode', '')}"
                 postal_evidence = verify_us_secondary_evidence(domain, "", postal_text, " ".join((search_query, title, snippet)))
                 if postal_evidence.get("country_verified"):
                     country_evidence.update(postal_evidence)
