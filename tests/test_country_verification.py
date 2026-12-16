@@ -115,6 +115,9 @@ class TestCountryVerification(unittest.TestCase):
             "OUTREACH_APPROVED_COUNTRIES": "US,GB,CA,AU,AE",
             "BUSINESS_POSTAL_ADDRESS": "Verified Business Address",
             "BUSINESS_POSTAL_ADDRESS_VERIFIED": "true",
+            "UK_B2B_LIA_POLICY_APPROVED": "true",
+            "UK_B2B_LIA_REVIEWER": "Compliance Owner",
+            "UK_B2B_LIA_REVIEWED_AT": "2026-12-10",
         }, clear=False):
             allowed, reason = check_outreach_compliance(lead)
         self.assertTrue(allowed, reason)
