@@ -95,8 +95,8 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         "Offer only $199 Core Speed & Technical SEO Fix and $499 Growth Suite. End with one low-friction CTA asking whether the prospect wants the $199 scope. "
         "Reference the exact business name and domain, mention both exact packages and prices, contain no URLs, sender email, phone numbers or WhatsApp references, and stay under 110 words before the footer. "
         "The body MUST end with this exact footer block, preserving every character and line break: "
-        "\\n\\n---\\nThis is an advertisement from Ummehiba Enterprises.\\n"
-        "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom\\nReply STOP to opt out. "
+        "\n\n---\nThis is an advertisement from Ummehiba Enterprises.\n"
+        "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom\nReply STOP to opt out. "
         f"Business name: {biz_name}\nWebsite: {domain}\nMeasured findings: {findings}\n"
         f"Available evidence: traffic={audit.get('monthly_visits', '')}; conversion_rate={audit.get('conversion_rate', '')}; average_customer_value={audit.get('average_customer_value', '')}; currency={audit.get('currency', '')}"
     )
@@ -135,9 +135,9 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
             if re.search(r"(?i)bespoke|custom development|client portal|automation studio|custom software", ai_body):
                 raise ValueError("draft pitches services outside AuditOS packages")
             body = append_mandatory_footer(
-                ai_body.rstrip() + "\\n\\n"
-                f"AuditOS: {auditos_url}\\n"
-                f"Run a pre-filled website scan: {prefilled_audit_url}\\n"
+                ai_body.rstrip() + "\n\n"
+                f"AuditOS: {auditos_url}\n"
+                f"Run a pre-filled website scan: {prefilled_audit_url}\n"
                 f"{canonical_email}"
             )
             subject, ai_generated = ai_subject[:120], True
