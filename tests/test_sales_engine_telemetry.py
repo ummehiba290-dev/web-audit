@@ -1,5 +1,6 @@
 import os
 import unittest
+from decimal import Decimal
 from unittest.mock import patch
 
 from boardroom import _sales_engine_run_row, _hold_reason_counts
@@ -89,6 +90,85 @@ class TestSalesEngineRunTelemetry(unittest.TestCase):
                 "Forbidden", {}, None
             )):
                 self.assertIsNone(_supabase_count("client_orders", {}))
+
+
+
+
+    def test_supabase_order_totals_sums_exact_rows_and_uses_bounded_range(self):
+        import json
+        from boardroom import _supabase_order_totals
+
+        class Response:
+            headers = {"Content-Range": "0-1/2"}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, limit):
+                return json.dumps([
+                    {"order_id": "live-1", "amount_usd": "199.00"},
+                    {"order_id": "live-2", "amount_usd": "499.00"},
+                ]).encode()
+
+        with patch.dict(os.environ, {
+            "SUPABASE_URL": "https://project.supabase.co",
+            "SUPABASE_SERVICE_ROLE_KEY": "test-service-role-key",
+        }):
+            with patch("urllib.request.urlopen", return_value=Response()) as mocked:
+                result = _supabase_order_totals({
+                    "payment_status": "eq.PAID",
+                    "order_id": "not.like.SANDBOX-%",
+                })
+        self.assertEqual(result, {"count": 2, "amount_usd": Decimal("698.00")})
+        request = mocked.call_args.args[0]
+        self.assertIn("order_id=not.like.SANDBOX-%", request.full_url)
+        self.assertEqual(request.get_header("Range"), "0-999")
+
+    def test_order_totals_fails_closed_when_supabase_result_is_truncated(self):
+        import json
+        from boardroom import _supabase_order_totals
+
+        class Response:
+            headers = {"Content-Range": "0-999/1001"}
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self, limit):
+                return json.dumps([{"order_id": "live", "amount_usd": "199.00"}]).encode()
+
+        with patch.dict(os.environ, {
+            "SUPABASE_URL": "https://project.supabase.co",
+            "SUPABASE_SERVICE_ROLE_KEY": "test-service-role-key",
+        }):
+            with patch("urllib.request.urlopen", return_value=Response()):
+                self.assertIsNone(_supabase_order_totals({}))
+
+    def test_audit_metrics_separate_verified_production_sandbox_and_waiting(self):
+        from boardroom import _audit_os_supabase_metrics
+
+        def totals(filters):
+            if filters.get("order_id") == "like.SANDBOX-%":
+                return {"count": 4, "amount_usd": Decimal("796.00")}
+            if filters.get("payment_status") == "eq.WAITING":
+                return {"count": 4, "amount_usd": Decimal("1696.00")}
+            self.assertEqual(filters.get("payment_status"), "eq.PAID")
+            self.assertEqual(filters.get("payment_verified_at"), "not.is.null")
+            self.assertEqual(filters.get("provider_payment_id"), "not.is.null")
+            self.assertEqual(filters.get("txid"), "not.is.null")
+            self.assertEqual(filters.get("order_id"), "not.like.SANDBOX-%")
+            return {"count": 0, "amount_usd": Decimal("0.00")}
+
+        with patch("boardroom._supabase_order_totals", side_effect=totals), \
+             patch("boardroom._supabase_count", return_value=0):
+            result = _audit_os_supabase_metrics()
+        self.assertTrue(result["connected"])
+        self.assertEqual(result["production_paid_count"], 0)
+        self.assertEqual(result["production_paid_amount"], "0.00")
+        self.assertEqual(result["sandbox_order_count"], 4)
+        self.assertEqual(result["sandbox_order_amount"], "796.00")
+        self.assertEqual(result["waiting_order_count"], 4)
+        self.assertEqual(result["waiting_order_amount"], "1696.00")
 
 
 if __name__ == "__main__":
