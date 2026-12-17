@@ -8,6 +8,29 @@ EXCLUDED_TRADE_DOMAIN_TOKENS = ("association", "federation", "institute", "counc
 CANONICAL_BUSINESS_POSTAL_ADDRESS = "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom"
 
 
+MANDATORY_FOOTER = (
+    "\\n\\n---\\n"
+    "This is an advertisement from Ummehiba Enterprises.\\n"
+    "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom\\n"
+    "Reply STOP to opt out"
+)
+
+
+def append_mandatory_footer(body: str) -> str:
+    """Return outbound copy ending with the exact, canonical opt-out footer."""
+    value = str(body or "").rstrip()
+    # Replace legacy footer variants rather than stacking contradictory notices.
+    markers = (
+        "\\nThis email is a business solicitation/advertisement.",
+        "\\nThis is an advertisement from Ummehiba Enterprises.",
+        "\\nBusiness postal address:",
+    )
+    cut_points = [value.find(marker) for marker in markers if value.find(marker) >= 0]
+    if cut_points:
+        value = value[:min(cut_points)].rstrip()
+    return value + MANDATORY_FOOTER
+
+
 def _commercial_smb_contact_allowed(lead: dict) -> tuple[bool, str]:
     domain = str(lead.get("domain") or lead.get("website") or lead.get("source_url") or "").strip().lower()
     domain = re.sub(r"^https?://", "", domain).split("/", 1)[0].removeprefix("www.").rstrip(".")
