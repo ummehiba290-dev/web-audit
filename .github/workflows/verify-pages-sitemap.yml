@@ -1,62 +1,117 @@
 name: Verify GitHub Pages sitemap
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "sitemap.xml"
+      - "robots.txt"
+      - ".nojekyll"
+      - ".github/workflows/verify-pages-sitemap.yml"
   push:
     branches: [main]
     paths:
       - "sitemap.xml"
       - "robots.txt"
-      - "public/sitemap.xml"
-      - "public/robots.txt"
+      - ".nojekyll"
       - ".github/workflows/verify-pages-sitemap.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+  pages: read
 
 jobs:
   verify-live-sitemap:
     runs-on: ubuntu-latest
     steps:
-      - name: Wait for GitHub Pages and verify live sitemap
+      - uses: actions/checkout@v4
+      - name: Inspect repository publish candidates
+        run: |
+          echo "===== repository root ====="
+          ls -la
+          test -f index.html
+          test -f sitemap.xml
+          test -f robots.txt
+          test -f .nojekyll
+          test ! -d docs || echo "docs directory exists; checking its contents separately"
+          if [ -d docs ]; then ls -la docs; fi
+      - name: Read GitHub Pages publish source
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          SITEMAP_URL="https://ummehiba290-dev.github.io/web-audit/sitemap.xml"
-          ROBOTS_URL="https://ummehiba290-dev.github.io/web-audit/robots.txt"
-          mkdir -p /tmp/site-check
-          ok=0
-          for attempt in $(seq 1 30); do
-            code=$(curl --silent --show-error --location --output /tmp/site-check/sitemap.xml --write-out "%{http_code}" "$SITEMAP_URL" || true)
-            if [ "$code" = "200" ]; then
-              ok=1
-              break
-            fi
-            echo "Sitemap not ready yet (HTTP $code), attempt $attempt/30"
-            sleep 20
-          done
-          if [ "$ok" -ne 1 ]; then
-            echo "Live sitemap did not return HTTP 200 after retries."
-            exit 1
-          fi
-          echo "Sitemap HTTP status: $code"
+          response=$(curl -fsS -H "Accept: application/vnd.github+json" -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/ummehiba290-dev/web-audit/pages")
+          echo "$response" | jq '{html_url, build_type, source, status}'
+          branch=$(echo "$response" | jq -r '.source.branch // empty')
+          path=$(echo "$response" | jq -r '.source.path // empty')
+          echo "PAGES_SOURCE_BRANCH=${branch:-not-reported}"
+          echo "PAGES_SOURCE_PATH=${path:-not-reported}"
+      - name: Verify live sitemap and robots HTTP responses
+        shell: bash
+        run: |
+          set -euo pipefail
+          SITE="https://ummehiba290-dev.github.io/web-audit"
+          SITEMAP="$SITE/sitemap.xml"
+          ROBOTS="$SITE/robots.txt"
+          WRONG_PATH="https://ummehiba290-dev.github.io/sitemap.xml"
+
+          echo "===== curl -sIL $SITEMAP ====="
+          curl -sSIL --max-redirs 10 "$SITEMAP" -o /tmp/sitemap.headers
+          cat /tmp/sitemap.headers
+          sitemap_code=$(awk '/^HTTP\// {code=$2} END {print code}' /tmp/sitemap.headers)
+          sitemap_type=$(awk 'BEGIN{IGNORECASE=1} /^Content-Type:/ {sub(/\r$/, ""); print; exit}' /tmp/sitemap.headers)
+          test "$sitemap_code" = "200"
+          echo "SITEMAP_HTTP_STATUS=$sitemap_code"
+          echo "SITEMAP_CONTENT_TYPE=$sitemap_type"
+          echo "$sitemap_type" | grep -Eiq 'Content-Type: application/xml([;[:space:]]|$)'
+
+          echo "===== curl -sL $SITEMAP ====="
+          curl -sSL --max-redirs 10 "$SITEMAP" -o /tmp/sitemap.xml
+          cat /tmp/sitemap.xml
           python - <<'PY'
+          from datetime import date
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          raw = Path("/tmp/site-check/sitemap.xml").read_bytes()
-          assert not raw.startswith(bytes.fromhex("efbbbf")), "UTF-8 BOM detected"
+
+          raw = Path("/tmp/sitemap.xml").read_bytes()
+          assert not raw.startswith(bytes.fromhex("efbbbf")), "UTF-8 BOM found"
           text = raw.decode("utf-8", errors="strict")
+          assert text.startswith('<?xml version="1.0" encoding="UTF-8"?>')
           root = ET.fromstring(text)
-          expected = "{http://www.sitemaps.org/schemas/sitemap/0.9}urlset"
-          assert root.tag == expected, f"Unexpected root element: {root.tag}"
-          urls = root.findall("{http://www.sitemaps.org/schemas/sitemap/0.9}url")
-          assert urls, "Sitemap contains no URL entries"
-          locs = [u.findtext("{http://www.sitemaps.org/schemas/sitemap/0.9}loc") for u in urls]
-          assert "https://ummehiba290-dev.github.io/web-audit/" in locs, f"Expected canonical URL missing: {locs}"
-          print(f"Valid UTF-8 XML sitemap; {len(urls)} URL(s); no BOM.")
+          ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+          assert root.tag == ns + "urlset"
+          urls = root.findall(ns + "url")
+          locs = [node.findtext(ns + "loc") for node in urls]
+          assert locs == ["https://ummehiba290-dev.github.io/web-audit/"], locs
+          for node in urls:
+              lastmod = node.findtext(ns + "lastmod")
+              if lastmod:
+                  assert date.fromisoformat(lastmod) <= date.today(), lastmod
+          print("SITEMAP_XML_VALID=true")
+          print("SITEMAP_URL_COUNT=1")
+          print("SITEMAP_CANONICAL_URL=" + locs[0])
           PY
-          robots_code=$(curl --silent --show-error --location --output /tmp/site-check/robots.txt --write-out "%{http_code}" "$ROBOTS_URL")
+
+          echo "===== curl -sIL $ROBOTS ====="
+          curl -sSIL --max-redirs 10 "$ROBOTS" -o /tmp/robots.headers
+          cat /tmp/robots.headers
+          robots_code=$(awk '/^HTTP\// {code=$2} END {print code}' /tmp/robots.headers)
           test "$robots_code" = "200"
-          grep -F "Sitemap: $SITEMAP_URL" /tmp/site-check/robots.txt
-          grep -F "Allow: /" /tmp/site-check/robots.txt
-          echo "robots.txt HTTP status: $robots_code"
+          echo "ROBOTS_HTTP_STATUS=$robots_code"
+
+          echo "===== curl -sL $ROBOTS ====="
+          curl -sSL --max-redirs 10 "$ROBOTS" -o /tmp/robots.txt
+          cat /tmp/robots.txt
+          grep -Fx "User-agent: *" /tmp/robots.txt
+          grep -Fx "Allow: /" /tmp/robots.txt
+          grep -Fx "Sitemap: $SITEMAP" /tmp/robots.txt
+          ! grep -Eiq '^\s*Disallow:\s*/\s*$' /tmp/robots.txt
+
+          echo "===== curl -sIL $WRONG_PATH (expected 404) ====="
+          curl -sSIL --max-redirs 10 "$WRONG_PATH" -o /tmp/wrong-path.headers
+          cat /tmp/wrong-path.headers
+          wrong_code=$(awk '/^HTTP\// {code=$2} END {print code}' /tmp/wrong-path.headers)
+          echo "WRONG_ROOT_SITEMAP_HTTP_STATUS=$wrong_code"
+          test "$wrong_code" = "404"
