@@ -90,7 +90,7 @@ class TestUmmehibaAgencySystem(unittest.TestCase):
         )
         prompt = mocked_generate.call_args.args[0]
         self.assertNotIn("Registered Office, City, ZIP", prompt)
-        self.assertIn("Registered Office, City, ZIP", result["body"])
+        self.assertIn("71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom", result["body"])
         self.assertIn('"tier":"string"', mocked_generate.call_args.kwargs["system_prompt"])
         self.assertTrue(result["ai_generated"])
 
@@ -111,7 +111,7 @@ class TestUmmehibaAgencySystem(unittest.TestCase):
                 {"reachable": True, "ttfb_ms": 900, "mobile_viewport": True},
             )
         self.assertFalse(result["ai_generated"])
-        self.assertIn("reply STOP", result["body"])
+        self.assertIn("Reply STOP to opt out", result["body"])
 
     def test_crypto_guard_roundtrip(self):
         sample_data = {
