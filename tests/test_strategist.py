@@ -23,7 +23,6 @@ class TestGeminiDraftNormalization(unittest.TestCase):
         self.assertIn("Reply STOP to opt out", result["body"])
         from compliance import MANDATORY_FOOTER
         self.assertTrue(result["body"].endswith(MANDATORY_FOOTER))
-        self.assertIn("Reply STOP to opt out", result["body"])
         self.assertNotIn("\\n", result["body"])
 
     @patch("strategist.generate_text", return_value=None)
@@ -46,7 +45,7 @@ class TestGeminiDraftNormalization(unittest.TestCase):
         })
         result = generate_pitch({"business_name": "Example", "domain": "example.com"}, {"reachable": True})
         self.assertFalse(result["ai_generated"])
-        self.assertIn("reply STOP", result["body"])
+        self.assertIn("Reply STOP to opt out", result["body"])
 
     @patch("strategist.generate_text")
     def test_rejects_unapproved_brand_domains_and_emails(self, mocked):
