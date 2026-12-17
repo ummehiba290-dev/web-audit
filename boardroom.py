@@ -6,6 +6,7 @@ import urllib.parse
 import urllib.request
 import urllib.error
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo
 from supabase_url import normalize_supabase_base
 from discord_transport import post_discord_webhook
@@ -82,25 +83,78 @@ def _supabase_count(table: str, filters: Dict[str, str]) -> Optional[int]:
         return None
 
 
+def _supabase_order_totals(filters: Dict[str, str]) -> Optional[Dict[str, Any]]:
+    """Read a bounded exact order set and sum its USD amounts; unknown on truncation/errors."""
+    base = normalize_supabase_base(os.getenv("SUPABASE_URL", ""))
+    key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not base or not key:
+        return None
+    try:
+        params = {"select": "order_id,amount_usd", "limit": "1000"}
+        params.update(filters)
+        url = f"{base}/rest/v1/client_orders?{urllib.parse.urlencode(params)}"
+        request = urllib.request.Request(url, headers={
+            "apikey": key, "Authorization": "Bearer " + key,
+            "Accept": "application/json", "Prefer": "count=exact", "Range": "0-999",
+        }, method="GET")
+        with urllib.request.urlopen(request, timeout=12) as response:
+            content_range = response.headers.get("Content-Range", "")
+            rows = json.loads(response.read(500000).decode("utf-8"))
+        if not isinstance(rows, list) or "/" not in content_range:
+            return None
+        total_text = content_range.rsplit("/", 1)[1]
+        if not total_text.isdigit() or int(total_text) != len(rows):
+            return None
+        amount = sum((Decimal(str(row.get("amount_usd", "0"))) for row in rows), Decimal("0"))
+        if not amount.is_finite():
+            return None
+        return {"count": len(rows), "amount_usd": amount.quantize(Decimal("0.01"))}
+    except Exception as exc:
+        print(f"[AUDITOS TELEMETRY] Supabase order totals unavailable; reporting as unknown ({type(exc).__name__}).")
+        return None
+
+
 def _audit_os_supabase_metrics() -> Dict[str, Any]:
-    """Read verified paid-order, payment-event and delivery counts from canonical tables."""
-    paid_199 = _supabase_count("client_orders", {
-        "package_type": "eq.CORE_AUDIT_FIX", "amount_usd": "eq.199.00",
+    """Separate provider-verified production revenue, sandbox fixtures and waiting orders."""
+    production_filter = {
         "payment_status": "eq.PAID",
+        "payment_verified_at": "not.is.null",
+        "provider_payment_id": "not.is.null",
+        "txid": "not.is.null",
+        "order_id": "not.like.SANDBOX-%",
+    }
+    sandbox_filter = {"order_id": "like.SANDBOX-%"}
+    waiting_filter = {
+        "payment_status": "eq.WAITING",
+        "order_id": "not.like.SANDBOX-%",
+    }
+    production = _supabase_order_totals(production_filter)
+    sandbox = _supabase_order_totals(sandbox_filter)
+    waiting = _supabase_order_totals(waiting_filter)
+    paid_199 = _supabase_count("client_orders", {
+        **production_filter, "package_type": "eq.CORE_AUDIT_FIX", "amount_usd": "eq.199.00",
     })
     paid_499 = _supabase_count("client_orders", {
-        "package_type": "eq.GROWTH_SUITE", "amount_usd": "eq.499.00",
-        "payment_status": "eq.PAID",
+        **production_filter, "package_type": "eq.GROWTH_SUITE", "amount_usd": "eq.499.00",
     })
-    webhooks = _supabase_count("client_order_payment_events", {"event_status": "eq.FINISHED"})
+    webhooks = _supabase_count("client_order_payment_events", {
+        "event_status": "eq.FINISHED", "order_id": "not.like.SANDBOX-%",
+    })
     delivered = _supabase_count("client_orders", {
-        "payment_status": "eq.PAID", "delivery_status": "eq.DELIVERED",
+        **production_filter, "delivery_status": "eq.DELIVERED",
         "delivery_message_id": "not.is.null",
     })
-    if any(value is None for value in (paid_199, paid_499, webhooks, delivered)):
+    if any(value is None for value in (production, sandbox, waiting, paid_199, paid_499, webhooks, delivered)):
         return {"connected": False}
     return {
-        "connected": True, "paid_199": paid_199, "paid_499": paid_499,
+        "connected": True,
+        "production_paid_count": production["count"],
+        "production_paid_amount": str(production["amount_usd"]),
+        "sandbox_order_count": sandbox["count"],
+        "sandbox_order_amount": str(sandbox["amount_usd"]),
+        "waiting_order_count": waiting["count"],
+        "waiting_order_amount": str(waiting["amount_usd"]),
+        "paid_199": paid_199, "paid_499": paid_499,
         "verified_webhooks": webhooks, "zip_deliveries": delivered,
     }
 
@@ -249,6 +303,12 @@ def send_cycle_telemetry(metrics: Dict[str, Any], cycle_details: Optional[Dict[s
     paid_499 = str(supabase.get("paid_499", 0)) if connected else "Not connected"
     webhooks = str(supabase.get("verified_webhooks", 0)) if connected else "Not connected"
     deliveries = str(supabase.get("zip_deliveries", 0)) if connected else "Not connected"
+    production_paid = str(supabase.get("production_paid_count", 0)) if connected else "Not connected"
+    production_amount = str(supabase.get("production_paid_amount", "0.00")) if connected else "Not connected"
+    sandbox_count = str(supabase.get("sandbox_order_count", 0)) if connected else "Not connected"
+    sandbox_amount = str(supabase.get("sandbox_order_amount", "0.00")) if connected else "Not connected"
+    waiting_count = str(supabase.get("waiting_order_count", 0)) if connected else "Not connected"
+    waiting_amount = str(supabase.get("waiting_order_amount", "0.00")) if connected else "Not connected"
 
     ready_us = count(details.get("us_prospects_ready_for_dispatch", 0))
     mx_domains = count(details.get("hunted_total", 0))
@@ -272,9 +332,10 @@ def send_cycle_telemetry(metrics: Dict[str, Any], cycle_details: Optional[Dict[s
         {"name": "📨 Real Dispatched Cold Pitches ($199/$499 Turnkey Offers)", "value": (
             f"Verified CRM dispatches: **{dispatched}**\n{outreach_text}"
         )[:1024], "inline": False},
-        {"name": "💳 Paid Orders & Webhooks Verified ($199 / $499)", "value": (
-            f"$199 Core Speed & Technical SEO Fix paid orders: **{paid_199}**\n"
-            f"$499 Growth Suite paid orders: **{paid_499}**\n"
+        {"name": "💳 Verified Production Payments (Sandbox Excluded)", "value": (
+            f"Verified Production Paid Orders: **{production_paid}** • **${production_amount}**\n"
+            f"Sandbox Test Orders: **{sandbox_count}** • **${sandbox_amount}**\n"
+            f"Waiting Orders: **{waiting_count}** • **${waiting_amount}**\n"
             f"Verified FINISHED payment webhook events: **{webhooks}**"
         ), "inline": False},
         {"name": "📦 Turnkey ZIP Deliveries Dispatched (Gmail SMTP)", "value": deliveries, "inline": True},

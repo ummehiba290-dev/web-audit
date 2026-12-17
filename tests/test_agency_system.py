@@ -571,6 +571,9 @@ class TestUmmehibaEnterpriseEngine(unittest.TestCase):
     @patch("boardroom._post_discord", return_value=True)
     @patch("boardroom._audit_os_supabase_metrics", return_value={
         "connected": True, "paid_199": 2, "paid_499": 1,
+        "production_paid_count": 3, "production_paid_amount": "897.00",
+        "sandbox_order_count": 4, "sandbox_order_amount": "796.00",
+        "waiting_order_count": 1, "waiting_order_amount": "199.00",
         "verified_webhooks": 3, "zip_deliveries": 2,
     })
     def test_cycle_telemetry_reports_auditos_metrics_from_verified_sources(self, mocked_supabase, mocked_post):
@@ -588,8 +591,10 @@ class TestUmmehibaEnterpriseEngine(unittest.TestCase):
         self.assertIn("12", fields["🔎 Discovered SMBs & Valid-MX Domains"])
         self.assertEqual(fields["🇺🇸 Prospects Ready for Dispatch (US Targets)"], "2")
         self.assertIn("Verified CRM dispatches: **1**", fields["📨 Real Dispatched Cold Pitches ($199/$499 Turnkey Offers)"])
-        self.assertIn("$199 Core Speed & Technical SEO Fix paid orders: **2**", fields["💳 Paid Orders & Webhooks Verified ($199 / $499)"])
-        self.assertIn("Verified FINISHED payment webhook events: **3**", fields["💳 Paid Orders & Webhooks Verified ($199 / $499)"])
+        self.assertIn("Verified Production Paid Orders: **3** • **$897.00**", fields["💳 Verified Production Payments (Sandbox Excluded)"])
+        self.assertIn("Sandbox Test Orders: **4** • **$796.00**", fields["💳 Verified Production Payments (Sandbox Excluded)"])
+        self.assertIn("Waiting Orders: **1** • **$199.00**", fields["💳 Verified Production Payments (Sandbox Excluded)"])
+        self.assertIn("Verified FINISHED payment webhook events: **3**", fields["💳 Verified Production Payments (Sandbox Excluded)"])
         self.assertEqual(fields["📦 Turnkey ZIP Deliveries Dispatched (Gmail SMTP)"], "2")
         mocked_supabase.assert_called_once()
 
@@ -598,7 +603,7 @@ class TestUmmehibaEnterpriseEngine(unittest.TestCase):
     def test_cycle_telemetry_shows_not_connected_instead_of_invented_saas_counts(self, mocked_post, mocked_supabase):
         send_cycle_telemetry({"agency_status": "AUDIT_ONLY"}, {}, webhook_url="https://discord.example/webhook")
         fields = {item["name"]: str(item["value"]) for item in mocked_post.call_args.args[1]["embeds"][0]["fields"]}
-        self.assertIn("Not connected", fields["💳 Paid Orders & Webhooks Verified ($199 / $499)"])
+        self.assertIn("Not connected", fields["💳 Verified Production Payments (Sandbox Excluded)"])
         self.assertEqual(fields["📦 Turnkey ZIP Deliveries Dispatched (Gmail SMTP)"], "Not connected")
 
     def test_email_commander_blocks_noncanonical_sender_identity(self):
