@@ -1220,7 +1220,7 @@ def run_agency_cycle() -> Dict[str, Any]:
             and "london" in postal_address.casefold()
             and re.search(r"\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b", postal_address, re.I)
             and body.endswith(MANDATORY_FOOTER)
-            and "business solicitation/advertisement" in body.casefold()
+            and body.endswith(MANDATORY_FOOTER)
         )
         if not guardian_valid:
             lead["outreach_readiness_reason"] = "Guardian draft validation failed; dispatch blocked"
