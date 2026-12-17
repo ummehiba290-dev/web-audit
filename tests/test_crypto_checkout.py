@@ -142,7 +142,8 @@ class TestCryptoCheckout(unittest.TestCase):
             raise AssertionError("Unexpected Supabase request")
 
         with patch.dict("os.environ", {
-            "NOWPAYMENTS_IPN_SECRET": "test-ipn-secret",
+            "NOWPAYMENTS_IPN_KEY": "test-ipn-key-alias",
+            "NOWPAYMENTS_IPN_SECRET": "",
             "NOWPAYMENTS_API_KEY": "test-nowpayments-key",
         }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
              patch("api.crypto_checkout._request_json", return_value=verified), \
@@ -158,6 +159,32 @@ class TestCryptoCheckout(unittest.TestCase):
             "p_txid": "0x" + "a" * 64,
         })
         alert.assert_called_once()
+
+    def test_provider_payment_id_must_match_signed_ipn_reference(self):
+        order_id = "123e4567-e89b-12d3-a456-426614174000"
+        verified = {
+            "payment_id": "99999",
+            "payment_status": "finished",
+            "order_id": order_id,
+            "pay_currency": "usdtbsc",
+            "price_currency": "usd",
+            "price_amount": "199.00",
+            "pay_amount": "199.00",
+            "actually_paid": "199.00",
+            "payin_hash": "0x" + "c" * 64,
+        }
+        with patch.dict("os.environ", {
+            "NOWPAYMENTS_IPN_SECRET": "test-ipn-secret",
+            "NOWPAYMENTS_API_KEY": "test-nowpayments-key",
+        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
+             patch("api.crypto_checkout._request_json", return_value=verified), \
+             patch("api.crypto_checkout._supabase") as supabase, \
+             patch("api.crypto_checkout._send_verified_payment_alert") as alert:
+            with self.assertRaisesRegex(ValueError, "payment reference mismatch"):
+                _process_ipn({"payment_id": "12345"}, "valid-signature")
+        supabase.assert_not_called()
+        alert.assert_not_called()
+
 
     def test_confirmed_ipn_is_not_marked_paid_until_provider_status_is_finished(self):
         order_id = "123e4567-e89b-12d3-a456-426614174000"
