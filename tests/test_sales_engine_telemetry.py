@@ -121,7 +121,8 @@ class TestSalesEngineRunTelemetry(unittest.TestCase):
                 })
         self.assertEqual(result, {"count": 2, "amount_usd": Decimal("698.00")})
         request = mocked.call_args.args[0]
-        self.assertIn("order_id=not.like.SANDBOX-%", request.full_url)
+        from urllib.parse import parse_qs, urlparse
+        self.assertEqual(parse_qs(urlparse(request.full_url).query)["order_id"], ["not.like.SANDBOX-%"])
         self.assertEqual(request.get_header("Range"), "0-999")
 
     def test_order_totals_fails_closed_when_supabase_result_is_truncated(self):
