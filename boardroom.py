@@ -137,7 +137,7 @@ def _audit_os_supabase_metrics() -> Dict[str, Any]:
     paid_499 = _supabase_count("client_orders", {
         **production_filter, "package_type": "eq.GROWTH_SUITE", "amount_usd": "eq.499.00",
     })
-    webhooks = _supabase_count("client_order_payment_events", {"event_status": "eq.FINISHED"})
+    webhooks = _supabase_count("client_order_payment_events", {\n        "event_status": "eq.FINISHED", "order_id": "not.like.SANDBOX-%",\n    })
     delivered = _supabase_count("client_orders", {
         **production_filter, "delivery_status": "eq.DELIVERED",
         "delivery_message_id": "not.is.null",
