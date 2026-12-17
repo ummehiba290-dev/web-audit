@@ -145,13 +145,14 @@ class TestCryptoCheckout(unittest.TestCase):
             "NOWPAYMENTS_IPN_KEY": "test-ipn-key-alias",
             "NOWPAYMENTS_IPN_SECRET": "",
             "NOWPAYMENTS_API_KEY": "test-nowpayments-key",
-        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
+        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True) as signature_check, \
              patch("api.crypto_checkout._request_json", return_value=verified), \
              patch("api.crypto_checkout._supabase", side_effect=fake_supabase), \
              patch("api.crypto_checkout._send_verified_payment_alert") as alert:
             result = _process_ipn({"payment_id": "12345"}, "valid-signature")
 
         self.assertEqual(result, {"ok": True, "status": "PAID_VERIFIED", "order_id": order_id})
+        signature_check.assert_called_once_with({"payment_id": "12345"}, "valid-signature", "test-ipn-key-alias")
         rpc = [call for call in calls if call[1] == "rpc/mark_client_order_paid"]
         self.assertEqual(len(rpc), 1)
         self.assertEqual(rpc[0][2], {
