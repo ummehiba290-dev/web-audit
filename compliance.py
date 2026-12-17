@@ -21,6 +21,7 @@ def append_mandatory_footer(body: str) -> str:
     value = str(body or "").rstrip()
     # Replace legacy footer variants rather than stacking contradictory notices.
     markers = (
+        "\n\n---\n",
         "\nThis email is a business solicitation/advertisement.",
         "\nThis is an advertisement from Ummehiba Enterprises.",
         "\nBusiness postal address:",
