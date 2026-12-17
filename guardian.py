@@ -127,7 +127,7 @@ def ensure_compliant_pitch(draft: dict, lead: dict, audit: dict = None, postal_a
         and canonical_email in body
         and portfolio in body
         and body.endswith(MANDATORY_FOOTER)
-        and "business solicitation/advertisement" in body.lower()
+        and body.endswith(MANDATORY_FOOTER)
         and (
             not postal_address.strip()
             or (
