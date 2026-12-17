@@ -18,8 +18,12 @@ class TestGeminiDraftNormalization(unittest.TestCase):
         self.assertTrue(result["ai_generated"])
         self.assertIn("ummehiba290@gmail.com", result["body"])
         self.assertIn("https://ummehiba290-dev.github.io/web-audit/", result["body"])
-        self.assertIn("Registered Office, London, SW1A 1AA", result["body"])
-        self.assertIn("reply STOP", result["body"])
+        self.assertIn("71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom", result["body"])
+        self.assertIn("This is an advertisement from Ummehiba Enterprises.", result["body"])
+        self.assertIn("Reply STOP to opt out", result["body"])
+        from compliance import MANDATORY_FOOTER
+        self.assertTrue(result["body"].endswith(MANDATORY_FOOTER))
+        self.assertIn("Reply STOP to opt out", result["body"])
         self.assertNotIn("\\n", result["body"])
         self.assertIn("This email is a business solicitation/advertisement.", result["body"])
 
