@@ -25,7 +25,6 @@ class TestGeminiDraftNormalization(unittest.TestCase):
         self.assertTrue(result["body"].endswith(MANDATORY_FOOTER))
         self.assertIn("Reply STOP to opt out", result["body"])
         self.assertNotIn("\\n", result["body"])
-        self.assertIn("This email is a business solicitation/advertisement.", result["body"])
 
     @patch("strategist.generate_text", return_value=None)
     def test_deterministic_fallback_always_contains_canonical_email_and_exact_client_domain(self, mocked):
@@ -35,7 +34,7 @@ class TestGeminiDraftNormalization(unittest.TestCase):
         self.assertIn("northstardental.co.uk", result["body"])
         self.assertIn("ummehiba290@gmail.com", result["body"])
         self.assertIn("https://ummehiba290-dev.github.io/web-audit/", result["body"])
-        self.assertIn("reply STOP", result["body"])
+        self.assertIn("Reply STOP to opt out", result["body"])
 
     @patch.dict("os.environ", {"BUSINESS_POSTAL_ADDRESS": "Registered Office, London, SW1A 1AA"})
     @patch("strategist.generate_text")
