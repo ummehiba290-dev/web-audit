@@ -331,9 +331,9 @@ def send_cycle_telemetry(metrics: Dict[str, Any], cycle_details: Optional[Dict[s
             f"Verified CRM dispatches: **{dispatched}**\n{outreach_text}"
         )[:1024], "inline": False},
         {"name": "💳 Verified Production Payments (Sandbox Excluded)", "value": (
-            f"Verified Production Paid Orders: **{production_paid}** • **\${production_amount}**\n"
-            f"Sandbox Test Orders: **{sandbox_count}** • **\${sandbox_amount}**\n"
-            f"Waiting Orders: **{waiting_count}** • **\${waiting_amount}**\n"
+            f"Verified Production Paid Orders: **{production_paid}** • **${production_amount}**\n"
+            f"Sandbox Test Orders: **{sandbox_count}** • **${sandbox_amount}**\n"
+            f"Waiting Orders: **{waiting_count}** • **${waiting_amount}**\n"
             f"Verified FINISHED payment webhook events: **{webhooks}**"
         ), "inline": False},
         {"name": "📦 Turnkey ZIP Deliveries Dispatched (Gmail SMTP)", "value": deliveries, "inline": True},
