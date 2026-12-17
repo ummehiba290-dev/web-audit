@@ -12,6 +12,7 @@ import urllib.error
 import urllib.request
 from typing import Callable, Any
 from discord_transport import post_discord_webhook
+from compliance import append_mandatory_footer, MANDATORY_FOOTER
 
 RETRYABLE_HTTP = {429, 500, 502, 503, 504}
 RETRYABLE_EXCEPTIONS = (TimeoutError, ConnectionError, OSError, urllib.error.URLError)
@@ -108,6 +109,7 @@ def deterministic_pitch(lead: dict, audit: dict = None, postal_address: str = ""
         + (f"Business postal address: {postal_address.strip()}\n" if postal_address.strip() else "")
         + "If this is not relevant, reply STOP and we will not contact you again."
     )
+    body = append_mandatory_footer(body)
     return {"subject": f"Website and automation support for {domain}"[:120], "body": body, "tier": "Custom scope-based quotation", "ai_generated": False}
 
 
@@ -115,7 +117,7 @@ def ensure_compliant_pitch(draft: dict, lead: dict, audit: dict = None, postal_a
     """Repair malformed/noncompliant drafts using deterministic lead-specific copy."""
     canonical_email = "ummehiba290@gmail.com"
     portfolio = "https://ummehiba290-dev.github.io/web-audit/"
-    body = str((draft or {}).get("body") or "")
+    body = append_mandatory_footer(str((draft or {}).get("body") or ""))
     subject = str((draft or {}).get("subject") or "")
     domain = str((lead or {}).get("domain") or "").strip().lower().removeprefix("www.")
     identity = subject + "\n" + body
@@ -124,7 +126,7 @@ def ensure_compliant_pitch(draft: dict, lead: dict, audit: dict = None, postal_a
         body and domain and domain in body.lower()
         and canonical_email in body
         and portfolio in body
-        and "reply stop" in body.lower()
+        and body.endswith(MANDATORY_FOOTER)
         and "business solicitation/advertisement" in body.lower()
         and (
             not postal_address.strip()
