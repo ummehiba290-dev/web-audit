@@ -79,10 +79,10 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         "When a website is slow or difficult to use, some visitors may leave before contacting the business. That can mean missed enquiries, but the financial impact depends on your traffic, conversion rate and average customer value. We can review measured issues without promising an unverified revenue number.\n\n"
         "The $199 Core Speed & Technical SEO Fix is the low-friction starting point; the $499 Growth Suite covers broader improvements. Would you like us to outline the $199 scope?\n\n"
         f"AuditOS: {auditos_url}\n"
-        f"Run a pre-filled website scan: {prefilled_audit_url}\n\n"
+        f"Run a pre-filled website scan: {prefilled_audit_url}\n"
+        f"{canonical_email}\n"
         "This email is a business solicitation/advertisement.\n"
         f"Business postal address: {postal_address}\n"
-        f"{canonical_email}\n"
         "If this is not relevant, reply STOP and we will not contact you again."
     )
 
