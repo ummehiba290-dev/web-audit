@@ -60,8 +60,8 @@ jobs:
           echo "===== curl -sIL $SITEMAP ====="
           curl -sSIL --max-redirs 10 "$SITEMAP" -o /tmp/sitemap.headers
           cat /tmp/sitemap.headers
-          sitemap_code=$(awk '/^HTTP\\// {code=$2} END {print code}' /tmp/sitemap.headers)
-          sitemap_type=$(awk 'BEGIN{IGNORECASE=1} /^Content-Type:/ {sub(/\\r$/, ""); print; exit}' /tmp/sitemap.headers)
+          sitemap_code=$(awk '/^HTTP\// {code=$2} END {print code}' /tmp/sitemap.headers)
+          sitemap_type=$(awk 'BEGIN{IGNORECASE=1} /^Content-Type:/ {sub(/\r$/, ""); print; exit}' /tmp/sitemap.headers)
           test "$sitemap_code" = "200"
           echo "SITEMAP_HTTP_STATUS=$sitemap_code"
           echo "SITEMAP_CONTENT_TYPE=$sitemap_type"
@@ -97,7 +97,7 @@ jobs:
           echo "===== curl -sIL $ROBOTS ====="
           curl -sSIL --max-redirs 10 "$ROBOTS" -o /tmp/robots.headers
           cat /tmp/robots.headers
-          robots_code=$(awk '/^HTTP\\// {code=$2} END {print code}' /tmp/robots.headers)
+          robots_code=$(awk '/^HTTP\// {code=$2} END {print code}' /tmp/robots.headers)
           test "$robots_code" = "200"
           echo "ROBOTS_HTTP_STATUS=$robots_code"
 
@@ -107,11 +107,11 @@ jobs:
           grep -Fx "User-agent: *" /tmp/robots.txt
           grep -Fx "Allow: /" /tmp/robots.txt
           grep -Fx "Sitemap: $SITEMAP" /tmp/robots.txt
-          ! grep -Eiq '^\\s*Disallow:\\s*/\\s*$' /tmp/robots.txt
+          ! grep -Eiq '^\s*Disallow:\s*/\s*$' /tmp/robots.txt
 
           echo "===== curl -sIL $WRONG_PATH (expected 404) ====="
           curl -sSIL --max-redirs 10 "$WRONG_PATH" -o /tmp/wrong-path.headers
           cat /tmp/wrong-path.headers
-          wrong_code=$(awk '/^HTTP\\// {code=$2} END {print code}' /tmp/wrong-path.headers)
+          wrong_code=$(awk '/^HTTP\// {code=$2} END {print code}' /tmp/wrong-path.headers)
           echo "WRONG_ROOT_SITEMAP_HTTP_STATUS=$wrong_code"
           test "$wrong_code" = "404"
