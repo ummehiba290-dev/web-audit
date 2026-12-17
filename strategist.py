@@ -134,14 +134,11 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
                 raise ValueError("model must not supply links or sender identities")
             if re.search(r"(?i)bespoke|custom development|client portal|automation studio|custom software", ai_body):
                 raise ValueError("draft pitches services outside AuditOS packages")
-            body = (
-                ai_body.rstrip() + "\n\n"
-                f"AuditOS: {auditos_url}\n"
-                f"Run a pre-filled website scan: {prefilled_audit_url}\n"
-                "This email is a business solicitation/advertisement.\n"
-                f"Business postal address: {postal_address}\n"
-                f"{canonical_email}\n"
-                "If this is not relevant, reply STOP and we will not contact you again."
+            body = append_mandatory_footer(
+                ai_body.rstrip() + "\\n\\n"
+                f"AuditOS: {auditos_url}\\n"
+                f"Run a pre-filled website scan: {prefilled_audit_url}\\n"
+                f"{canonical_email}"
             )
             subject, ai_generated = ai_subject[:120], True
         except (ValueError, TypeError, AttributeError, json.JSONDecodeError) as exc:
