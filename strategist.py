@@ -148,6 +148,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         {"subject": subject, "body": body, "tier": tier, "ai_generated": ai_generated},
         lead, audit, postal_address,
     )
+    guarded["body"] = guarded["body"].removesuffix(MANDATORY_FOOTER).rstrip()
     if audit.get("reachable") is True:
         verified = []
         if isinstance(audit.get("ttfb_ms"), (int, float)) and not isinstance(audit.get("ttfb_ms"), bool):
