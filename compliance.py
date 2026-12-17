@@ -9,9 +9,9 @@ CANONICAL_BUSINESS_POSTAL_ADDRESS = "71-75 Shelton Street, Covent Garden, London
 
 
 MANDATORY_FOOTER = (
-    "\\n\\n---\\n"
-    "This is an advertisement from Ummehiba Enterprises.\\n"
-    "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom\\n"
+    "\n\n---\n"
+    "This is an advertisement from Ummehiba Enterprises.\n"
+    "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom\n"
     "Reply STOP to opt out"
 )
 
@@ -21,9 +21,9 @@ def append_mandatory_footer(body: str) -> str:
     value = str(body or "").rstrip()
     # Replace legacy footer variants rather than stacking contradictory notices.
     markers = (
-        "\\nThis email is a business solicitation/advertisement.",
-        "\\nThis is an advertisement from Ummehiba Enterprises.",
-        "\\nBusiness postal address:",
+        "\nThis email is a business solicitation/advertisement.",
+        "\nThis is an advertisement from Ummehiba Enterprises.",
+        "\nBusiness postal address:",
     )
     cut_points = [value.find(marker) for marker in markers if value.find(marker) >= 0]
     if cut_points:
