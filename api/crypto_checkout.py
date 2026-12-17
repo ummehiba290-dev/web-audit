@@ -1,7 +1,7 @@
 """Vercel serverless endpoint for hosted USDT-BEP20 checkout and NOWPayments IPN.
 
 Required server-side environment variables:
-NOWPAYMENTS_API_KEY, NOWPAYMENTS_IPN_SECRET, SUPABASE_URL,
+NOWPAYMENTS_API_KEY, NOWPAYMENTS_IPN_KEY (or NOWPAYMENTS_IPN_SECRET), SUPABASE_URL,
 SUPABASE_SERVICE_ROLE_KEY, CRYPTO_WEBHOOK_URL, CHECKOUT_ALLOWED_ORIGIN,
 TURNSTILE_SECRET_KEY. Never expose these to browser code.
 """
@@ -178,7 +178,8 @@ def _create_checkout(payload, remote_ip):
     package_code = str(payload.get("package", "")).strip().upper()
     price = package_price(package_code, payload.get("custom_amount_usd"))
     api_key = os.getenv("NOWPAYMENTS_API_KEY", "").strip()
-    ipn_secret = os.getenv("NOWPAYMENTS_IPN_SECRET", "").strip()
+    ipn_secret = (os.getenv("NOWPAYMENTS_IPN_KEY", "").strip() or
+                  os.getenv("NOWPAYMENTS_IPN_SECRET", "").strip())
     supabase_url = os.getenv("SUPABASE_URL", "").strip()
     supabase_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     callback = os.getenv("CRYPTO_WEBHOOK_URL", "").strip()
@@ -272,7 +273,8 @@ def _send_verified_payment_alert(order_id, payment_id, tx_id, amount, package):
 
 
 def _process_ipn(payload, signature):
-    secret = os.getenv("NOWPAYMENTS_IPN_SECRET", "").strip()
+    secret = (os.getenv("NOWPAYMENTS_IPN_KEY", "").strip() or
+              os.getenv("NOWPAYMENTS_IPN_SECRET", "").strip())
     if not secret:
         raise RuntimeError("NOWPayments IPN verification is not configured.")
     if not verify_ipn_signature(payload, signature, secret):
@@ -287,6 +289,9 @@ def _process_ipn(payload, signature):
         "https://api.nowpayments.io/v1/payment/" + urllib.parse.quote(payment_id, safe=""),
         headers={"x-api-key": api_key},
     )
+    verified_payment_id = str(verified.get("payment_id", "")).strip()
+    if verified_payment_id != payment_id:
+        raise ValueError("Provider payment reference mismatch.")
     order_id = str(verified.get("order_id", "")).strip()
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", order_id):
         raise ValueError("Payment has no valid merchant order reference.")
