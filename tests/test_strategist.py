@@ -18,10 +18,12 @@ class TestGeminiDraftNormalization(unittest.TestCase):
         self.assertTrue(result["ai_generated"])
         self.assertIn("ummehiba290@gmail.com", result["body"])
         self.assertIn("https://ummehiba290-dev.github.io/web-audit/", result["body"])
-        self.assertIn("Registered Office, London, SW1A 1AA", result["body"])
-        self.assertIn("reply STOP", result["body"])
+        self.assertIn("71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom", result["body"])
+        self.assertIn("This is an advertisement from Ummehiba Enterprises.", result["body"])
+        self.assertIn("Reply STOP to opt out", result["body"])
+        from compliance import MANDATORY_FOOTER
+        self.assertTrue(result["body"].endswith(MANDATORY_FOOTER))
         self.assertNotIn("\\n", result["body"])
-        self.assertIn("This email is a business solicitation/advertisement.", result["body"])
 
     @patch("strategist.generate_text", return_value=None)
     def test_deterministic_fallback_always_contains_canonical_email_and_exact_client_domain(self, mocked):
@@ -31,7 +33,7 @@ class TestGeminiDraftNormalization(unittest.TestCase):
         self.assertIn("northstardental.co.uk", result["body"])
         self.assertIn("ummehiba290@gmail.com", result["body"])
         self.assertIn("https://ummehiba290-dev.github.io/web-audit/", result["body"])
-        self.assertIn("reply STOP", result["body"])
+        self.assertIn("Reply STOP to opt out", result["body"])
 
     @patch.dict("os.environ", {"BUSINESS_POSTAL_ADDRESS": "Registered Office, London, SW1A 1AA"})
     @patch("strategist.generate_text")
@@ -43,7 +45,7 @@ class TestGeminiDraftNormalization(unittest.TestCase):
         })
         result = generate_pitch({"business_name": "Example", "domain": "example.com"}, {"reachable": True})
         self.assertFalse(result["ai_generated"])
-        self.assertIn("reply STOP", result["body"])
+        self.assertIn("Reply STOP to opt out", result["body"])
 
     @patch("strategist.generate_text")
     def test_rejects_unapproved_brand_domains_and_emails(self, mocked):

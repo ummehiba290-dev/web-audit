@@ -5,6 +5,7 @@ import re
 
 from ai_gateway import generate_text
 from guardian import ensure_compliant_pitch
+from compliance import append_mandatory_footer, CANONICAL_BUSINESS_POSTAL_ADDRESS, MANDATORY_FOOTER
 from urllib.parse import quote
 
 def assert_no_phone_or_whatsapp(text: str) -> None:
@@ -38,7 +39,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
     biz_name = " ".join(str(lead.get("business_name", "your team")).split())[:120]
     domain = " ".join(str(lead.get("domain", "your website")).split())[:253]
     audit = audit or {}
-    postal_address = os.getenv("BUSINESS_POSTAL_ADDRESS", "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom").strip()
+    postal_address = CANONICAL_BUSINESS_POSTAL_ADDRESS
     canonical_email = "ummehiba290@gmail.com"
     auditos_url = "https://ummehiba290-dev.github.io/web-audit/"
     prefilled_audit_url = build_prefilled_audit_url(domain)
@@ -78,10 +79,10 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         "When a website is slow or difficult to use, some visitors may leave before contacting the business. That can mean missed enquiries, but the financial impact depends on your traffic, conversion rate and average customer value. We can review measured issues without promising an unverified revenue number.\n\n"
         "The $199 Core Speed & Technical SEO Fix is the low-friction starting point; the $499 Growth Suite covers broader improvements. Would you like us to outline the $199 scope?\n\n"
         f"AuditOS: {auditos_url}\n"
-        f"Run a pre-filled website scan: {prefilled_audit_url}\n\n"
+        f"Run a pre-filled website scan: {prefilled_audit_url}\n"
+        f"{canonical_email}\n"
         "This email is a business solicitation/advertisement.\n"
         f"Business postal address: {postal_address}\n"
-        f"{canonical_email}\n"
         "If this is not relevant, reply STOP and we will not contact you again."
     )
 
@@ -92,7 +93,10 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         "Calculate monthly revenue impact only when all required inputs exist; show assumptions and label it an estimate. Never invent '$X per day', city benchmarks, conversion rates, traffic, load times, audit findings, case studies, guarantees or delivery promises. If inputs are absent, say the loss is not quantified. "
         "The first two sentences must avoid technical jargon. Lead with verified business impact, not acronyms or raw metrics. Use urgency without fabricated countdowns or pressure. "
         "Offer only $199 Core Speed & Technical SEO Fix and $499 Growth Suite. End with one low-friction CTA asking whether the prospect wants the $199 scope. "
-        "Reference the exact business name and domain, mention both exact packages and prices, contain no URLs, email/postal addresses, phone numbers or WhatsApp references, and stay under 110 words. "
+        "Reference the exact business name and domain, mention both exact packages and prices, contain no URLs, sender email, phone numbers or WhatsApp references, and stay under 110 words before the footer. "
+        "The body MUST end with this exact footer block, preserving every character and line break: "
+        "\n\n---\nThis is an advertisement from Ummehiba Enterprises.\n"
+        "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom\nReply STOP to opt out. "
         f"Business name: {biz_name}\nWebsite: {domain}\nMeasured findings: {findings}\n"
         f"Available evidence: traffic={audit.get('monthly_visits', '')}; conversion_rate={audit.get('conversion_rate', '')}; average_customer_value={audit.get('average_customer_value', '')}; currency={audit.get('currency', '')}"
     )
@@ -130,14 +134,11 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
                 raise ValueError("model must not supply links or sender identities")
             if re.search(r"(?i)bespoke|custom development|client portal|automation studio|custom software", ai_body):
                 raise ValueError("draft pitches services outside AuditOS packages")
-            body = (
+            body = append_mandatory_footer(
                 ai_body.rstrip() + "\n\n"
                 f"AuditOS: {auditos_url}\n"
                 f"Run a pre-filled website scan: {prefilled_audit_url}\n"
-                "This email is a business solicitation/advertisement.\n"
-                f"Business postal address: {postal_address}\n"
-                f"{canonical_email}\n"
-                "If this is not relevant, reply STOP and we will not contact you again."
+                f"{canonical_email}"
             )
             subject, ai_generated = ai_subject[:120], True
         except (ValueError, TypeError, AttributeError, json.JSONDecodeError) as exc:
@@ -147,6 +148,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
         {"subject": subject, "body": body, "tier": tier, "ai_generated": ai_generated},
         lead, audit, postal_address,
     )
+    guarded["body"] = guarded["body"].removesuffix(MANDATORY_FOOTER).rstrip()
     if audit.get("reachable") is True:
         verified = []
         if isinstance(audit.get("ttfb_ms"), (int, float)) and not isinstance(audit.get("ttfb_ms"), bool):
@@ -159,6 +161,7 @@ def generate_pitch(lead: dict, audit: Optional[dict] = None) -> Dict[str, str]:
             verified.append("HSTS: " + ("enabled" if audit["has_hsts"] else "missing"))
         if verified:
             guarded["body"] = guarded["body"].rstrip() + "\n\nVerified automated public-page findings:\n" + "\n".join("- " + item for item in verified)
+    guarded["body"] = append_mandatory_footer(guarded["body"])
     assert_no_phone_or_whatsapp(guarded["body"])
     return guarded
 

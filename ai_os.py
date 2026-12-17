@@ -11,7 +11,7 @@ from researcher import audit_website
 from strategist import generate_pitch, generate_deal_closer_reply
 from commander import EmailCommander
 from boardroom import send_cycle_telemetry
-from compliance import check_outreach_compliance
+from compliance import check_outreach_compliance, append_mandatory_footer, CANONICAL_BUSINESS_POSTAL_ADDRESS, MANDATORY_FOOTER
 from platform_hunter import discover_platform_opportunities
 from reputation_ramp import evaluate_email_ramp, rolling_attempts_in_last_24h, reconcile_ghost_bounces
 from agent_recovery_controller import AgentRecoveryController, retry_transient, sanitize_pending_queue
@@ -601,7 +601,7 @@ def dispatch_due_followups(
     now = now or datetime.now(timezone.utc)
     sent = cancelled = 0
     suppressed = {str(x).strip().lower() for x in crm_data.get("suppression_list", [])}
-    postal_address = os.getenv("BUSINESS_POSTAL_ADDRESS", "").strip()
+    postal_address = CANONICAL_BUSINESS_POSTAL_ADDRESS
     attempts = crm_data.setdefault("outreach_attempts", [])
     ramp = evaluate_email_ramp(attempts, crm_data.get("leads", []))
     remaining = max(0, int(ramp.get("daily_cap", 0)) - rolling_attempts_in_last_24h(attempts))
@@ -651,6 +651,7 @@ def dispatch_due_followups(
                 "This email is a business solicitation/advertisement.\n"
                 "Business postal address: " + postal_address + "\n"
                 "If this is not relevant, reply STOP and we will not contact you again.")
+            message = append_mandatory_footer(message)
             if lead.get("status") != "PITCHED" or email_addr in {str(x).strip().lower() for x in crm_data.get("suppression_list", [])}:
                 item.update({"status": "CANCELLED", "cancel_reason": "Suppressed before dispatch"})
                 cancelled += 1
@@ -1218,8 +1219,7 @@ def run_agency_cycle() -> Dict[str, Any]:
             and postal_address and postal_address.casefold() in body.casefold()
             and "london" in postal_address.casefold()
             and re.search(r"\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b", postal_address, re.I)
-            and "reply stop" in body.casefold()
-            and "business solicitation/advertisement" in body.casefold()
+            and body.endswith(MANDATORY_FOOTER)
         )
         if not guardian_valid:
             lead["outreach_readiness_reason"] = "Guardian draft validation failed; dispatch blocked"

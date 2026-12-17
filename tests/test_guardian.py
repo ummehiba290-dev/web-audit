@@ -15,8 +15,8 @@ class GuardianTests(unittest.TestCase):
         self.assertIn("northstardental.co.uk", draft["body"])
         self.assertIn("ummehiba290@gmail.com", draft["body"])
         self.assertIn("https://ummehiba290-dev.github.io/web-audit/", draft["body"])
-        self.assertIn("reply STOP", draft["body"])
-        self.assertIn("business solicitation/advertisement", draft["body"])
+        self.assertIn("Reply STOP to opt out", draft["body"])
+        self.assertIn("This is an advertisement from Ummehiba Enterprises.", draft["body"])
 
     def test_noncompliant_ai_draft_is_replaced_with_deterministic_fallback(self):
         lead = {"business_name": "Example", "domain": "example.com"}
