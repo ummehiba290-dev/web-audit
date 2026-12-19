@@ -21,7 +21,7 @@ CANONICAL_FOOTER = "\n".join([
     "This is an advertisement from Ummehiba Enterprises.",
     "Reply STOP to opt out of future performance insights.",
 ])
-PHONE_RE = re.compile(r"(?<![A-Za-z0-9])(?:\+?\d[\d(). \-]{8,}\d)(?![A-Za-z0-9])")
+PHONE_RE = re.compile(r"(?<!\w)(?:\+\d{8,15}|0\d{9,14}|\d{3,4}[- .]\d{3,4}[- .]\d{3,4})(?!\w)")
 
 
 class OptionBTurnkeyTests(unittest.TestCase):
@@ -57,6 +57,7 @@ class OptionBTurnkeyTests(unittest.TestCase):
     def test_delivery_email_contains_exact_canonical_footer(self, smtp_ssl):
         smtp = MagicMock()
         smtp_ssl.return_value.__enter__.return_value = smtp
+        smtp.send_message.return_value = {}
         with tempfile.TemporaryDirectory() as directory, patch.dict("os.environ", {
             "GMAIL_SMTP_USER": "sender@example.com",
             "GMAIL_SMTP_APP_PASSWORD": "test-only-password",
