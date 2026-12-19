@@ -113,6 +113,54 @@ test('synthetic $499 checkout creates pending Supabase order and returns hosted 
   }
 });
 
+test('valid Turnstile tokens cannot bypass the durable 20-per-15-minute IP budget', async () => {
+  const oldEnv = { ...process.env }, oldFetch = global.fetch;
+  Object.assign(process.env, {
+    ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true',
+    TURNSTILE_SECRET_KEY: 'test-secret', TURNSTILE_SITE_KEY: 'test-site-key',
+    NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn',
+    CRYPTO_WEBHOOK_URL: 'https://example.com/api/payment-webhook',
+    SUPABASE_URL: 'https://project.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role',
+  });
+  let rateCount = 0, invoiceCount = 0, orderInsertCount = 0;
+  global.fetch = async (url, options = {}) => {
+    const target = String(url);
+    let payload = [];
+    if (target.includes('/siteverify')) payload = { success: true };
+    else if (target.includes('/rpc/consume_checkout_rate_limit')) {
+      rateCount += 1; payload = rateCount <= 20;
+    } else if (target.includes('/v1/invoice')) {
+      invoiceCount += 1; payload = { id: 'burst-' + invoiceCount, invoice_url: 'https://nowpayments.io/payment/?iid=burst-' + invoiceCount };
+    } else if (target.endsWith('/rest/v1/client_orders') && options.method === 'POST') {
+      orderInsertCount += 1; payload = [];
+    }
+    return { ok: true, status: 200, async text() { return JSON.stringify(payload); } };
+  };
+  try {
+    const statuses = [];
+    for (let i = 0; i < 21; i += 1) {
+      const res = response();
+      await handler({ method: 'POST', headers: {
+        origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.77'
+      }, body: {
+        action: 'create', package: 'TURNKEY_SPEED_BUNDLE',
+        email: 'buyer@example.com', target_url: 'https://buyer.example.com',
+        turnstile_token: 'valid-test-token'
+      } }, res);
+      statuses.push(res.statusCode);
+    }
+    assert.equal(statuses.filter(code => code === 200).length, 20);
+    assert.equal(statuses[20], 429);
+    assert.equal(rateCount, 21);
+    assert.equal(invoiceCount, 20);
+    assert.equal(orderInsertCount, 20);
+  } finally {
+    global.fetch = oldFetch;
+    for (const key of Object.keys(process.env)) if (!(key in oldEnv)) delete process.env[key];
+    Object.assign(process.env, oldEnv);
+  }
+});
+
 test('checkout succeeds without Turnstile secret using honeypot and IP rate limit', async () => {
   const res = response();
   const oldFetch = global.fetch;
