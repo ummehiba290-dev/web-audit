@@ -27,7 +27,7 @@
       const sourceEmail = doc.getElementById('auditEmail');
       if (codeField) codeField.value = code;
       if (title) title.textContent = tier.title;
-      if (priceBadge) priceBadge.textContent = '
+      if (priceBadge) priceBadge.textContent = String.fromCharCode(36) + tier.amount + ' USDT';
       if (url && !url.value && sourceUrl) url.value = sourceUrl.value || '';
       if (email && !email.value && sourceEmail) email.value = sourceEmail.value || '';
       const amount = doc.getElementById('customAmount');
