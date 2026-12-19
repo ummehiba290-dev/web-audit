@@ -288,5 +288,53 @@ class TestCryptoCheckout(unittest.TestCase):
             self.assertFalse(_verify_turnstile(""))
 
 
+
+    def test_invalid_ipn_signature_uses_unauthorized_exception(self):
+        from api.crypto_checkout import _process_ipn, InvalidIPNSignature
+        with patch.dict("os.environ", {"NOWPAYMENTS_IPN_SECRET": "secret", "NOWPAYMENTS_IPN_KEY": ""}, clear=False):
+            with self.assertRaises(InvalidIPNSignature):
+                _process_ipn({"payment_id": "12345"}, "tampered-signature")
+
+    def test_invalid_evm_txid_is_rejected_before_paid_transition(self):
+        order_id = "123e4567-e89b-12d3-a456-426614174000"
+        verified = {"payment_id":"12345","payment_status":"finished","order_id":order_id,
+                    "pay_currency":"usdtbsc","price_currency":"usd","price_amount":"199.00",
+                    "pay_amount":"199.00","actually_paid":"199.00","payin_hash":"not-an-evm-hash"}
+        def fake_supabase(method, resource, payload=None, query=""):
+            if method == "GET":
+                return [{"order_id":order_id,"amount_usd":"199.00","package_type":"CORE_AUDIT_FIX",
+                         "pay_currency":"usdtbsc","payment_status":"WAITING","provider_payment_id":None}]
+            raise AssertionError("Paid RPC must not run for an invalid TxID")
+        with patch.dict("os.environ", {"NOWPAYMENTS_IPN_SECRET":"test-secret","NOWPAYMENTS_API_KEY":"test-api-key"}), \
+             patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
+             patch("api.crypto_checkout._request_json", return_value=verified), \
+             patch("api.crypto_checkout._supabase", side_effect=fake_supabase), \
+             patch("api.crypto_checkout._send_verified_payment_alert") as alert:
+            with self.assertRaisesRegex(ValueError, "valid EVM transaction hash"):
+                _process_ipn({"payment_id":"12345"}, "valid-signature")
+        alert.assert_not_called()
+
+    def test_duplicate_ipn_returns_already_processed_without_second_alert(self):
+        order_id = "123e4567-e89b-12d3-a456-426614174000"
+        verified = {"payment_id":"12345","payment_status":"finished","order_id":order_id,
+                    "pay_currency":"usdtbsc","price_currency":"usd","price_amount":"199.00",
+                    "pay_amount":"199.00","actually_paid":"199.00","payin_hash":"0x"+"d"*64}
+        def fake_supabase(method, resource, payload=None, query=""):
+            if method == "GET":
+                return [{"order_id":order_id,"amount_usd":"199.00","package_type":"CORE_AUDIT_FIX",
+                         "pay_currency":"usdtbsc","payment_status":"PAID","provider_payment_id":"12345"}]
+            if resource == "rpc/mark_client_order_paid":
+                return {"ok":True,"already_processed":True,"order_id":order_id}
+            raise AssertionError("Unexpected Supabase request")
+        with patch.dict("os.environ", {"NOWPAYMENTS_IPN_SECRET":"test-secret","NOWPAYMENTS_API_KEY":"test-api-key"}), \
+             patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
+             patch("api.crypto_checkout._request_json", return_value=verified), \
+             patch("api.crypto_checkout._supabase", side_effect=fake_supabase), \
+             patch("api.crypto_checkout._send_verified_payment_alert") as alert:
+            result = _process_ipn({"payment_id":"12345"}, "valid-signature")
+        self.assertEqual(result["status"], "already_processed")
+        alert.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -246,7 +246,7 @@ def _send_verified_payment_alert(order_id, payment_id, tx_id, amount, package):
     if not webhook.startswith(("https://discord.com/api/webhooks/", "https://discordapp.com/api/webhooks/")):
         return False
     payload = {
-        "content": "🔴 VERIFIED PAYMENT RECEIVED — Supabase PAID transition confirmed",
+        "content": "@everyone 🔥 BOSS PAYMENT ALERT! 🔥\\nVerified payment committed as PAID in Supabase.",
         "embeds": [{
             "title": "🔴 PAID — NOWPayments / USDT-BEP20",
             "color": 15158332,
@@ -255,7 +255,7 @@ def _send_verified_payment_alert(order_id, payment_id, tx_id, amount, package):
                 {"name": "Package", "value": str(package)[:80], "inline": True},
                 {"name": "Amount (USD)", "value": str(amount)[:40], "inline": True},
                 {"name": "Provider Payment ID", "value": str(payment_id)[:80], "inline": True},
-                {"name": "Verified TxID", "value": str(tx_id)[:180], "inline": False}
+                {"name": "Verified TxID", "value": (str(tx_id)[:10] + "…" + str(tx_id)[-8:]) if len(str(tx_id)) > 20 else "masked", "inline": False}
             ]
         }]
     }
@@ -272,13 +272,17 @@ def _send_verified_payment_alert(order_id, payment_id, tx_id, amount, package):
         return False
 
 
+class InvalidIPNSignature(Exception):
+    """An IPN signature was present but did not authenticate the canonical payload."""
+
+
 def _process_ipn(payload, signature):
-    secret = (os.getenv("NOWPAYMENTS_IPN_KEY", "").strip() or
-              os.getenv("NOWPAYMENTS_IPN_SECRET", "").strip())
+    secret = (os.getenv("NOWPAYMENTS_IPN_SECRET", "").strip() or
+              os.getenv("NOWPAYMENTS_IPN_KEY", "").strip())
     if not secret:
         raise RuntimeError("NOWPayments IPN verification is not configured.")
     if not verify_ipn_signature(payload, signature, secret):
-        raise PermissionError("Invalid payment notification signature.")
+        raise InvalidIPNSignature("Invalid payment notification signature.")
     payment_id = str(payload.get("payment_id", "")).strip()
     if not payment_id.isdigit():
         raise ValueError("Invalid payment reference.")
@@ -308,8 +312,8 @@ def _process_ipn(payload, signature):
             return {"ok": True, "status": "PENDING"}
         raise ValueError("Payment verification failed: " + reason)
     tx_id = str(verified.get("payin_hash", "") or verified.get("outcome_hash", "") or "").strip()
-    if not tx_id:
-        raise ValueError("Finished payment has no verifiable transaction hash.")
+    if not re.fullmatch(r"0x[a-fA-F0-9]{64}", tx_id):
+        raise ValueError("Finished payment has no valid EVM transaction hash.")
     paid_result = _supabase("POST", "rpc/mark_client_order_paid", {
         "p_order_id": order_id,
         "p_payment_id": payment_id,
@@ -319,7 +323,8 @@ def _process_ipn(payload, signature):
     already_processed = bool(isinstance(paid_result, dict) and paid_result.get("already_processed") is True)
     if not already_processed:
         _send_verified_payment_alert(order_id, payment_id, tx_id, order["amount_usd"], order["package_type"])
-    return {"ok": True, "status": "PAID_VERIFIED", "order_id": order_id}
+        return {"ok": True, "status": "PAID_VERIFIED", "order_id": order_id}
+    return {"ok": True, "status": "already_processed", "order_id": order_id}
 
 
 class handler(BaseHTTPRequestHandler):
@@ -345,6 +350,8 @@ class handler(BaseHTTPRequestHandler):
                 return
             result = _process_ipn(payload, self.headers.get("x-nowpayments-sig", ""))
             _json_response(self, 200, result)
+        except InvalidIPNSignature as exc:
+            _json_response(self, 401, {"ok": False, "status": "UNAUTHORIZED", "error": str(exc)})
         except PermissionError as exc:
             _json_response(self, 403, {"ok": False, "status": "FORBIDDEN", "error": str(exc)})
         except (ValueError, json.JSONDecodeError) as exc:

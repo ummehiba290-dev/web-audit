@@ -87,14 +87,27 @@ Before accepting money:
 A payment is not a delivered service. Only mark an order delivered after the real work, QA, deployment (where authorized), and client email delivery have each been verified.
 
 
+## Option B — five-file turnkey delivery
+
+After the payment is verified as PAID, the fulfillment worker prepares and emails an in-memory-built ZIP containing exactly:
+- `audit-report.html` — interactive audit report.
+- `critical-speed.css` — reviewable CSS optimization candidate.
+- `defer-loader.js` — optional JavaScript source helper; it loads only assets explicitly marked by the site owner.
+- `image-optimization-guide.md` — WebP/AVIF and responsive image guidance.
+- `README.txt` — installation and staging instructions.
+
+Option B is a file-only, non-invasive handoff. The client is never asked for GitHub, Vercel, cPanel, FTP, SSH, or hosting credentials. The JavaScript file is source code (not an OS executable); it is not installed or run by the worker. The ZIP rejects OS-level executables and scans generated deliverables and delivery email for phone-number and WhatsApp contact leaks.
+
+The delivery email uses the canonical sign-off, UK postal address, advertisement notice, and STOP opt-out text. SMTP acceptance is recorded only after Gmail accepts the message; it does not prove inbox placement or opening.
+
 ## Real audit and verified fulfillment worker
 
 The fulfillment worker now:
 - Calls Google PageSpeed Insights Lighthouse on mobile and records the returned performance/SEO scores, LCP, server-response-time (TTFB proxy) and failed SEO audits. Missing metrics remain unavailable.
 - Fetches bounded same-origin CSS/JS assets from the public website, minifies CSS and JavaScript, and packages the actual report, asset manifest and Website JSON-LD candidate into a per-order ZIP.
 - Sends the ZIP as an email attachment through Gmail SMTP. The worker records a generated RFC Message-ID only after SMTP accepts the recipient; it marks the database order DELIVERED only after the Supabase update returns the matching Message-ID and DELIVERED state.
-- Does not modify or deploy the client's live site. The ZIP is an integration bundle; production changes require client-authorized repository/hosting access and a separate tested deployment.
+- Does not modify or deploy the client's live site. Option B is a file-only bundle and does not require client credentials or live-site access.
 
-Apply `supabase/migrations/20261213_canonical_client_orders.sql` in Supabase before configuring the worker. The checkout API and worker both use `public.client_orders`; no `crypto_orders` queue is read. Set GitHub Actions secrets `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, and optionally `PAGESPEED_API_KEY`. Set repository variable `FULFILLMENT_WORKER_READY=true` only after applying migrations and completing an end-to-end sandbox order. The worker schedule is every 10 minutes and remains gated by that variable; manual dispatch requires the same credentials.
+Apply `supabase/migrations/20261213_canonical_client_orders.sql` in Supabase before configuring the worker. The checkout API and worker both use `public.client_orders`; no `crypto_orders` queue is read. Set GitHub Actions secrets `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GMAIL_SMTP_USER` / `GMAIL_SMTP_APP_PASSWORD` (or legacy `GMAIL_USER` / `GMAIL_APP_PASSWORD`), and optionally `PAGESPEED_API_KEY`. Set repository variable `FULFILLMENT_WORKER_READY=true` only after applying migrations and completing an end-to-end sandbox order. The worker schedule is every 10 minutes and remains gated by that variable; manual dispatch requires the same credentials.
 
 Important: SMTP acceptance plus a valid Message-ID proves the sending server accepted the message, not that the recipient opened it or that it reached the inbox. The database status means SMTP accepted the message and the delivery record was verified, not that live-site deployment occurred.
