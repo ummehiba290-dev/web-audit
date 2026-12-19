@@ -18,7 +18,7 @@ function response() {
 
 test('OPTIONS returns 200 with canonical production CORS headers', async () => {
   const res = response();
-  await handler({ method: 'OPTIONS', headers: { origin: 'https://ummehiba290-dev.github.io' } }, res);
+  await handler({ method: 'OPTIONS', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.45' } }, res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://ummehiba290-dev.github.io');
   assert.match(res.headers['Access-Control-Allow-Headers'], /Content-Type/);
@@ -26,7 +26,7 @@ test('OPTIONS returns 200 with canonical production CORS headers', async () => {
 
 test('invalid package returns JSON 400 with CORS', async () => {
   const res = response();
-  await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
+  await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.45' }, body: {
     action: 'create', package: 'FREE', email: 'a@example.com', target_url: 'example.com'
   } }, res);
   assert.equal(res.statusCode, 400);
@@ -36,7 +36,7 @@ test('invalid package returns JSON 400 with CORS', async () => {
 
 test('non-POST method returns JSON 405 with CORS', async () => {
   const res = response();
-  await handler({ method: 'GET', headers: { origin: 'https://ummehiba290-dev.github.io' } }, res);
+  await handler({ method: 'GET', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.45' } }, res);
   assert.equal(res.statusCode, 405);
   assert.equal(res.headers['Access-Control-Allow-Origin'], 'https://ummehiba290-dev.github.io');
 });
@@ -88,7 +88,7 @@ test('synthetic $499 checkout creates pending Supabase order and returns hosted 
     return { ok: true, status: 200, async text() { return JSON.stringify(payload); } };
   };
   try {
-    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.45' }, body: {
       action: 'create', package: 'GROWTH_SUITE', email: 'client@example.com',
       target_url: 'https://client.example.com', turnstile_token: 'valid-test-token'
     } }, res);
@@ -256,7 +256,7 @@ test('checkout fallback rejects a filled honeypot before database or payment cal
   let called = false;
   global.fetch = async () => { called = true; throw new Error('must not call upstream'); };
   try {
-    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.45' }, body: {
       action: 'create', package: 'CORE_AUDIT_FIX', email: 'bot@example.com',
       target_url: 'https://example.com', website: 'spam'
     } }, res);
@@ -290,7 +290,7 @@ test('synthetic $199 checkout creates pending Supabase order and returns hosted 
     return { ok: true, status: 200, async text() { return JSON.stringify(payload); } };
   };
   try {
-    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.45' }, body: {
       action: 'create', package: 'CORE_AUDIT_FIX', email: 'client@example.com',
       target_url: 'https://client.example.com', turnstile_token: 'valid-test-token'
     } }, res);
@@ -326,7 +326,7 @@ test('upstream Supabase error is returned as structured JSON instead of an unhan
     return { ok: false, status: 400, async text() { return '{"code":"PGRST204","message":"Column not found"}'; } };
   };
   try {
-    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.45' }, body: {
       action: 'create', package: 'CORE_AUDIT_FIX', email: 'client@example.com',
       target_url: 'https://client.example.com', turnstile_token: 'valid-test-token'
     } }, res);
@@ -365,7 +365,7 @@ test('NOWPayments upstream failure is returned with provider status and response
     return { ok: true, status: 200, async text() { return '[]'; } };
   };
   try {
-    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.45' }, body: {
       action: 'create', package: 'GROWTH_SUITE', email: 'client@example.com',
       target_url: 'https://client.example.com', turnstile_token: 'valid-test-token'
     } }, res);
@@ -403,7 +403,7 @@ test('live create is blocked when either production safety gate is disabled', as
   global.fetch = async () => { called = true; throw new Error('must not call upstream'); };
   try {
     const res = response();
-    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: {
+    await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.45' }, body: {
       action: 'create', package: 'CORE_AUDIT_FIX', email: 'buyer@example.com',
       target_url: 'https://buyer.example.com'
     } }, res);
@@ -429,7 +429,7 @@ test('safe preflight reports disabled production gates without creating an invoi
   try {
     for (const pkg of ['CORE_AUDIT_FIX', 'GROWTH_SUITE']) {
       const res = response();
-      await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' }, body: { action: 'preflight', package: pkg } }, res);
+      await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.45' }, body: { action: 'preflight', package: pkg } }, res);
       assert.equal(res.statusCode, 200);
       assert.equal(res.payload.success, false);
       assert.equal(res.payload.readiness.live_checkout_enabled, false);
@@ -473,7 +473,7 @@ test('unset checkout kill-switches default enabled when core credentials are pre
   try {
     for (const pkg of ['199', '499']) {
       const res = response();
-      await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' },
+      await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.45' },
         body: { action: 'preflight', package: pkg } }, res);
       assert.equal(res.statusCode, 200);
       assert.equal(res.payload.success, true);
@@ -512,7 +512,7 @@ test('explicit false-like values remain emergency checkout kill-switches', async
       delete process.env.FULFILLMENT_WORKER_READY;
       process.env[flag] = value;
       const res = response();
-      await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io' },
+      await handler({ method: 'POST', headers: { origin: 'https://ummehiba290-dev.github.io', 'x-forwarded-for': '203.0.113.45' },
         body: { action: 'create', package: 'CORE_AUDIT_FIX', email: 'buyer@example.com',
           target_url: 'https://buyer.example.com' } }, res);
       assert.equal(res.statusCode, 503);
