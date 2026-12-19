@@ -63,7 +63,7 @@ def minify_js(s):
     import rjsmin
     return rjsmin.jsmin(s)
 
-def build_optimization_zip(url, report, output_path):
+def build_optimization_zip(url, report, output_path, package_code=None):
     """Build the exact five-file Option B archive in memory before writing it."""
     from html import escape
     from io import BytesIO
@@ -142,6 +142,8 @@ SAFE INSTALLATION
 
 This is a file-only, non-invasive handoff. It does not require GitHub, Vercel, cPanel, FTP, SSH, or hosting credentials.
 """
+    if str(package_code or "").upper() == "ENTERPRISE_MODERNIZATION":
+        readme += "\n\nENTERPRISE ARCHITECTURE MODERNIZATION BLUEPRINT\n1. Establish a baseline: map page templates, critical journeys, dependencies, Core Web Vitals and deployment constraints.\n2. Prioritize reversible changes first: image delivery, font loading, cache headers, unused CSS/JS and render-blocking resources.\n3. Define target architecture: component boundaries, asset pipeline, CDN/cache strategy, observability and rollback plan.\n4. Stage modernization in reversible milestones; preserve URLs, analytics, accessibility and structured data.\n5. Validate each milestone with before/after field and lab measurements. Do not promise ranking or conversion outcomes.\n6. Obtain owner approval and have the current maintainer implement and test production changes.\n"
     files={"audit-report.html":report_html,"critical-speed.css":critical_css,"defer-loader.js":defer_loader,"image-optimization-guide.md":image_guide,"README.txt":readme}
     phone_re=re.compile(r"(?<!\w)(?:\+\d{8,15}|0\d{9,14}|\d{3,4}[- .]\d{3,4}[- .]\d{3,4})(?!\w)")
     for name,content in files.items():
@@ -169,7 +171,7 @@ def send_delivery_email(email,url,report,zip_path):
     msg["Message-ID"]=mid; msg["From"]=f"Ummehiba Enterprises <{user}>"; msg["To"]=email
     msg["Subject"]=f"Website audit & Option B turnkey bundle — {urlsplit(url).hostname}"
     lcp=report.get("lcp") or {}; ttfb=report.get("ttfb") or {}
-    footer="\n".join(["Best regards,","Ummehiba Enterprises","71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom","This is an advertisement from Ummehiba Enterprises.","Reply STOP to opt out of future performance insights."])
+    footer="\n".join(["Best regards,","Ummehiba Enterprises","71-75 Shelton Street","Covent Garden","London, WC2H 9JQ","United Kingdom","This is an advertisement from Ummehiba Enterprises.","Reply STOP to opt out of future performance insights."])
     body="\n".join(["Hello,","Your audit report and five-file Option B turnkey bundle are attached.",f"Website: {url}",f"Mobile performance: {report.get('performance_score')}/100",f"SEO: {report.get('seo_score')}/100",f"LCP: {lcp.get('display') or 'Unavailable'}",f"TTFB: {ttfb.get('display') or 'Unavailable'}","No account access or client credentials are required. Nothing has been installed or deployed.","",footer])
     phone_re=re.compile(r"(?<!\w)(?:\+\d{8,15}|0\d{9,14}|\d{3,4}[- .]\d{3,4}[- .]\d{3,4})(?!\w)")
     if phone_re.search(body) or re.search(r"(?:wa\.me|api\.whatsapp\.com)",body,re.I): raise ValueError("Contact-policy violation in delivery email.")
@@ -183,7 +185,7 @@ def send_delivery_email(email,url,report,zip_path):
 
 def deliver_order(order, output_dir):
     report=pagespeed_scan(order["target_url"],os.getenv("PAGESPEED_API_KEY"))
-    bundle=build_optimization_zip(order["target_url"],report,str(Path(output_dir)/(str(order["id"])+".zip")))
+    bundle=build_optimization_zip(order["target_url"],report,str(Path(output_dir)/(str(order["id"])+".zip")),order.get("package_type"))
     mid=send_delivery_email(order["client_email"],order["target_url"],report,bundle["zip_path"])
     return {"report":report,"bundle":bundle,"message_id":mid}
 

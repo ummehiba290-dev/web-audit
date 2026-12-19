@@ -27,7 +27,7 @@ class SyntheticTestOrder(unittest.TestCase):
              patch("fulfillment.worker.send_delivery_email", return_value="<test-order@local>") as send:
             result = deliver_order(order, "/tmp")
         scan.assert_called_once_with(order["target_url"], None)
-        build.assert_called_once_with(order["target_url"], report, "/tmp/TEST-ORDER-0001.zip")
+        build.assert_called_once_with(order["target_url"], report, "/tmp/TEST-ORDER-0001.zip", order["package_type"])
         send.assert_called_once_with(order["client_email"], order["target_url"], report, bundle["zip_path"])
         self.assertEqual(result["report"], report)
         self.assertEqual(result["bundle"], bundle)

@@ -15,6 +15,9 @@ from decimal import Decimal, InvalidOperation
 PAYMENT_CURRENCY = "usdtbsc"
 PAYMENT_NETWORK = "BEP20"
 PACKAGE_PRICES_USD = {
+    "DIAGNOSTIC_REPORT": Decimal("29.00"),
+    "TURNKEY_SPEED_BUNDLE": Decimal("99.00"),
+    "ENTERPRISE_MODERNIZATION": Decimal("199.00"),
     "CORE_AUDIT_FIX": Decimal("199.00"),
     "GROWTH_SUITE": Decimal("499.00"),
     "CUSTOM_ENTERPRISE": None,

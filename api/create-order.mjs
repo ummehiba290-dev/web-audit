@@ -4,6 +4,10 @@ import { normalizeSupabaseBase } from './supabase-url.mjs';
 // Vercel Node.js serverless function for USDT-BEP20 invoice creation.
 // All responses, including failures and preflight, carry CORS headers.
 const ALLOWED_PACKAGES = Object.freeze({
+  DIAGNOSTIC_REPORT: 29,
+  TURNKEY_SPEED_BUNDLE: 99,
+  ENTERPRISE_MODERNIZATION: 199,
+  // Legacy package identifiers remain accepted for existing outstanding quotes.
   CORE_AUDIT_FIX: 199,
   GROWTH_SUITE: 499,
 });
@@ -83,7 +87,7 @@ function validatePayload(body) {
       throw Object.assign(new Error('Custom project checkout must be an agreed amount of at least $1,000.'), { statusCode: 400 });
     }
   } else if (!amount) {
-    throw Object.assign(new Error('Unknown package. Choose the $199 Core Audit Fix or $499 Growth & AI Suite.'), { statusCode: 400 });
+    throw Object.assign(new Error('Unknown package. Choose one of the published AuditOS package tiers.'), { statusCode: 400 });
   }
   return { email, targetUrl: parsed.toString(), code, amount };
 }
@@ -192,7 +196,9 @@ export default async function handler(req, res) {
     const body = parseBody(req);
     if (body.action === 'preflight') {
       const requestedPackage = String(body.package || '').trim().toUpperCase();
-      const packageCode = requestedPackage === '199' ? 'CORE_AUDIT_FIX' :
+      const packageCode = requestedPackage === '29' ? 'DIAGNOSTIC_REPORT' :
+        requestedPackage === '99' ? 'TURNKEY_SPEED_BUNDLE' :
+        requestedPackage === '199' ? 'ENTERPRISE_MODERNIZATION' :
         requestedPackage === '499' ? 'GROWTH_SUITE' : requestedPackage;
       const packageValid = Object.prototype.hasOwnProperty.call(ALLOWED_PACKAGES, packageCode);
       const turnstileSecret = Boolean(String(process.env.TURNSTILE_SECRET_KEY || '').trim());

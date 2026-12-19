@@ -50,6 +50,7 @@
 }
 </script>
   <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="./styles.css">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     body { font-family: 'Inter', sans-serif; background-color: #07090e; color: #f8fafc; }
@@ -87,7 +88,7 @@
 
       <form id="auditForm" class="flex flex-col sm:flex-row gap-3 max-w-2xl mx-auto">
         <input type="text" id="domainInput" placeholder="Enter website domain (e.g. yourcompany.com)" required class="flex-grow px-5 py-4 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-base" />
-        <input type="email" id="auditEmail" autocomplete="email" placeholder="Business email (optional)" aria-label="Business email (optional)" class="flex-grow px-4 py-4 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-base" />
+        <input type="email" id="auditEmail" autocomplete="email" placeholder="Business email" aria-label="Business email" required class="flex-grow px-4 py-4 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 text-base" />
         <button type="submit" class="px-8 py-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-base transition whitespace-nowrap shadow-lg">
           Run Free Audit →
         </button>
@@ -165,64 +166,15 @@
 <article style="background:#0f172a;border:1px solid #334155;border-radius:1rem;padding:1.25rem;"><p style="color:#cbd5e1;font-weight:700;">Dental clinic · Example scenario</p><p style="margin:1rem 0;color:#f8fafc;font-size:1.65rem;font-weight:900;"><span style="color:#f87171;">38</span> → <span style="color:#34d399;">94</span><span style="font-size:.75rem;color:#94a3b8;"> / 100</span></p><p style="color:#cbd5e1;font-size:.9rem;">Illustrative mobile performance score improvement after a scoped speed review.</p></article>
 <article style="background:#0f172a;border:1px solid #334155;border-radius:1rem;padding:1.25rem;"><p style="color:#cbd5e1;font-weight:700;">Law firm · Example scenario</p><p style="margin:1rem 0;color:#f8fafc;font-size:1.65rem;font-weight:900;"><span style="color:#f87171;">41</span> → <span style="color:#34d399;">89</span><span style="font-size:.75rem;color:#94a3b8;"> / 100</span></p><p style="color:#cbd5e1;font-size:.9rem;">Illustrative mobile score scenario with structured-data validation included.</p></article>
 <article style="background:#0f172a;border:1px solid #334155;border-radius:1rem;padding:1.25rem;"><p style="color:#cbd5e1;font-weight:700;">Plumbing company · Example scenario</p><p style="margin:1rem 0;color:#f8fafc;font-size:1.65rem;font-weight:900;"><span style="color:#f87171;">1.8s</span> → <span style="color:#34d399;">340ms</span></p><p style="color:#cbd5e1;font-size:.9rem;">Illustrative server-response-time scenario; lead growth is not implied or guaranteed.</p></article></div></section>
-    <section id="pricing-packages" class="mt-16 pt-8">
-      <div class="text-center max-w-2xl mx-auto mb-12">
-        <span class="text-xs uppercase tracking-widest text-emerald-400 font-bold">TURNKEY ENGINEERING REMEDIATION</span>
-        <h2 class="text-3xl font-extrabold text-white mt-2">Choose an Engineering Remediation After Review</h2>
+    <section id="pricing-packages" class="saas-pricing mt-20 pt-10">
+      <div class="text-center max-w-3xl mx-auto mb-12"><span class="saas-kicker">AUDITOS SELF-SERVE</span><h2 class="text-3xl sm:text-4xl font-extrabold text-white mt-3">Choose your optimization outcome</h2><p class="text-slate-400 mt-3">One-time USDT checkout. Verified payment triggers automated email fulfillment.</p></div>
+      <div class="saas-guarantee glass rounded-2xl p-5 mb-8 text-center"><strong>ZERO CREDENTIAL GUARANTEE</strong><p class="text-sm text-slate-300 mt-1">No GitHub, cPanel, FTP, or passwords required. Review-ready files are delivered to your email.</p></div>
+      <div class="saas-grid">
+        <article class="saas-tier glass"><span class="saas-tier-label">START HERE</span><h3>Diagnostic Report</h3><p class="saas-price">$29 <small>USDT</small></p><p class="saas-description">Focused diagnostic snapshot and practical action checklist.</p><ul><li>Interactive HTML performance report</li><li>Measured PageSpeed findings</li><li>Prioritized improvement checklist</li><li>Email delivery after verified payment</li></ul><button type="button" class="saas-select" data-package="DIAGNOSTIC_REPORT">Choose Diagnostic — $29</button></article>
+        <article class="saas-tier saas-featured glass"><span class="saas-recommended">RECOMMENDED</span><h3>Turnkey Speed Bundle</h3><p class="saas-price">$99 <small>USDT</small></p><p class="saas-description">Complete five-file, review-ready optimization bundle.</p><ul><li>Everything in Diagnostic Report</li><li>Five-file optimization ZIP</li><li>Critical CSS candidate</li><li>Optional defer-loader source</li><li>Responsive image optimization guide</li></ul><button type="button" class="saas-select" data-package="TURNKEY_SPEED_BUNDLE">Unlock Speed Bundle — $99</button></article>
+        <article class="saas-tier glass"><span class="saas-tier-label">FOR COMPLEX SITES</span><h3>Enterprise Modernization Suite</h3><p class="saas-price">$199 <small>USDT</small></p><p class="saas-description">Five-file bundle plus an architecture modernization blueprint.</p><ul><li>Everything in Turnkey Speed Bundle</li><li>Architecture modernization blueprint</li><li>Phased implementation priorities</li><li>Risk and compatibility checklist</li><li>Email delivery after verified payment</li></ul><button type="button" class="saas-select" data-package="ENTERPRISE_MODERNIZATION">Choose Enterprise — $199</button></article>
       </div>
-
-      <div class="max-w-3xl mx-auto mb-10 glass rounded-2xl border border-cyan-500/30 p-6 text-center"><span class="text-xs uppercase tracking-widest text-cyan-300 font-bold">WHAT ARRIVES AFTER VERIFIED PAYMENT</span><h3 class="text-xl sm:text-2xl font-extrabold text-white mt-2">Inspect the Sample 5-File Turnkey Bundle</h3><p class="text-sm text-slate-400 mt-2">Preview the structure of the non-executable delivery ZIP before choosing a package.</p><button type="button" id="openBundlePreview" class="mt-5 px-5 py-3 rounded-xl border border-cyan-400 text-cyan-200 hover:bg-cyan-400/10 font-bold text-sm">Inspect Sample 5-File Deliverable Preview ↗</button></div>
-
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl mx-auto">
-        <div class="glass rounded-2xl p-8 border border-slate-700 flex flex-col justify-between">
-          <div>
-            <span class="text-xs font-bold uppercase px-3 py-1 rounded-full bg-slate-800 text-emerald-400">Scoped After Technical Review</span>
-            <h3 class="text-2xl font-bold text-white mt-4">Core Speed & SEO Fix</h3>
-            <div class="text-4xl font-extrabold text-white my-4">$199 <span class="text-sm font-normal text-slate-400">/ one-time</span></div>
-            <ul class="space-y-3 text-sm text-slate-300 mb-8">
-              <li>✅ Performance improvements scoped to measured findings</li>
-              <li>✅ Technical SEO improvements where applicable</li>
-              <li>✅ Image Compression, Caching & Script Minification</li>
-              <li>✅ High-Converting Lead Capture Form Integration</li>
-            </ul>
-          </div>
-          <button onclick="openOrderModal('Speed, SEO & Core Vitals Fix ($199)')" class="w-full py-4 rounded-xl bg-slate-100 hover:bg-white text-slate-950 font-extrabold text-sm transition">
-            Lock 48-Hour Fix ($199) →
-          </button>
-        </div>
-
-        <div class="glass rounded-2xl p-8 border-2 border-emerald-500 flex flex-col justify-between glow-emerald relative">
-          <div class="absolute -top-3 right-6 bg-emerald-500 text-slate-950 text-xs font-extrabold px-3 py-1 rounded-full">MOST POPULAR</div>
-          <div>
-            <span class="text-xs font-bold uppercase px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300">Complete Modernization</span>
-            <h3 class="text-2xl font-bold text-white mt-4">Growth & AI Suite</h3>
-            <div class="text-4xl font-extrabold text-emerald-400 my-4">$499 <span class="text-sm font-normal text-slate-400">/ one-time</span></div>
-            <ul class="space-y-3 text-sm text-slate-300 mb-8">
-              <li>✅ Everything in the $199 Speed & SEO Optimization</li>
-              <li>✅ Bespoke Modern Next.js / Tailwind UI Redesign</li>
-              <li>✅ 24/7 Autonomous AI Lead Capture & Booking Chatbot</li>
-              <li>✅ Hosting and third-party costs disclosed before work begins</li>
-            </ul>
-          </div>
-          <button onclick="openOrderModal('Growth & AI Suite ($499)')" class="w-full py-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition shadow-lg">
-            Deploy Full Upgrade + AI ($499) →
-          </button>
-        </div>
-        <div class="glass rounded-2xl p-8 border border-slate-700 flex flex-col justify-between">
-          <div>
-            <span class="text-xs font-bold uppercase px-3 py-1 rounded-full bg-slate-800 text-cyan-300">Scoped Enterprise Work</span>
-            <h3 class="text-2xl font-bold text-white mt-4">Custom Enterprise Development</h3>
-            <div class="text-4xl font-extrabold text-white my-4">$1,000–$4,500+ <span class="text-sm font-normal text-slate-400">/ project</span></div>
-            <ul class="space-y-3 text-sm text-slate-300 mb-8">
-              <li>✅ Custom websites, web applications and portals</li>
-              <li>✅ Integrations, AI workflows and automation</li>
-              <li>✅ Written scope and milestones before payment</li>
-              <li>✅ Production deployment only with client authorization</li>
-            </ul>
-          </div>
-          <button onclick="openOrderModal('CUSTOM Enterprise Development ($1,000–$4,500+)')" class="w-full py-4 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-extrabold text-sm transition">Configure Custom Project →</button>
-        </div>
-      </div>
+      <div class="saas-features mt-10 grid grid-cols-1 md:grid-cols-3 gap-4"><div class="glass rounded-xl p-5"><strong>Automated email fulfillment</strong><p class="text-sm text-slate-400 mt-2">Dispatch begins after the payment provider confirms the order.</p></div><div class="glass rounded-xl p-5"><strong>Non-invasive files</strong><p class="text-sm text-slate-400 mt-2">No production website access is requested or taken.</p></div><div class="glass rounded-xl p-5"><strong>USDT on BNB Smart Chain</strong><p class="text-sm text-slate-400 mt-2">Checkout is locked to USDT-BEP20 (usdtbsc).</p></div></div>
     </section>
   </main>
 
@@ -232,7 +184,7 @@
     <div class="glass max-w-md w-full rounded-2xl p-8 border border-slate-700 relative">
       <button onclick="closeOrderModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white text-xl">&times;</button>
       <span class="text-xs font-bold text-emerald-400 uppercase">Instant Project Onboarding</span>
-      <h3 id="selectedPackageTitle" class="text-xl font-extrabold text-white mt-1 mb-4">Speed & SEO Fix ($199)</h3>
+      <h3 id="selectedPackageTitle" class="text-xl font-extrabold text-white mt-1 mb-4">Turnkey Speed Bundle — $99 USDT</h3>
       <form id="checkoutForm" class="space-y-4">
         <div>
           <label class="block text-xs text-slate-400 mb-1">Your Website URL</label>
@@ -251,20 +203,18 @@
         <div>
           <label class="block text-xs text-slate-400 mb-2">Payment</label>
           <div class="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-200">USDT on BNB Smart Chain (BEP20) — secure hosted invoice</div>
-          <p class="text-xs text-slate-500 mt-2">Custom project amount must match your written quotation. Paid orders enter the delivery queue only after independent provider verification.</p>
+          <p class="text-xs text-slate-500 mt-2">The hosted NOWPayments invoice shows the exact amount and payment instructions. Fulfillment starts only after independent provider verification.</p>
         </div>
         <div id="turnstileWidget" class="hidden min-h-16" data-sitekey=""></div>
         <p id="checkoutStatus" class="text-xs text-slate-300" role="status" aria-live="polite"></p>
         <button type="submit" class="w-full py-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition">
-          Request Official Invoice & Lock Slot →
+          Create secure USDT-BEP20 invoice →
         </button>
       </form>
     </div>
   </div>
 
-  <footer class="border-t border-slate-800/80 py-8 px-6 text-center text-xs text-slate-500 mt-16">
-    <p>© 2026 Ummehiba Enterprises. Autonomous Digital Engineering & Web Audit Division.</p>
-  </footer>
+  <footer class="border-t border-slate-800/80 py-8 px-6 text-center text-xs text-slate-500 mt-16"><p>© 2026 Ummehiba Enterprises. Autonomous Digital Engineering & Web Audit Division.</p><address class="mt-3 not-italic">71-75 Shelton Street<br>Covent Garden<br>London, WC2H 9JQ<br>United Kingdom</address></footer>
 
   <script>
     const auditForm = document.getElementById('auditForm');
@@ -532,17 +482,23 @@
       runWebsiteAudit(validatedUrl);
     });
 
-    let currentSelectedPackage = 'Speed, SEO & Core Vitals Fix ($199)';
-    function openOrderModal(pkgName) {
-      currentSelectedPackage = pkgName;
-      document.getElementById('selectedPackageTitle').textContent = pkgName;
-      document.getElementById('customAmountWrap').classList.toggle('hidden', !(pkgName.includes('CUSTOM') || pkgName.includes('$1,000')));
+    const SAAS_TIERS = Object.freeze({DIAGNOSTIC_REPORT:{title:'Diagnostic Report — $29 USDT',amount:29},TURNKEY_SPEED_BUNDLE:{title:'Turnkey Speed Bundle — $99 USDT',amount:99},ENTERPRISE_MODERNIZATION:{title:'Enterprise Modernization Suite — $199 USDT',amount:199}});
+    let currentSelectedPackage = 'TURNKEY_SPEED_BUNDLE';
+    function openOrderModal(packageCode) {
+      const selected = SAAS_TIERS[packageCode] ? packageCode : 'TURNKEY_SPEED_BUNDLE';
+      currentSelectedPackage = selected;
+      document.getElementById('selectedPackageCode').value = selected;
+      document.getElementById('selectedPackageTitle').textContent = SAAS_TIERS[selected].title;
       const auditTarget = cleanDomainName(document.getElementById('domainInput').value);
       const checkoutTarget = document.getElementById('modalDomain');
+      const emailTarget = document.getElementById('modalEmail');
+      const auditEmail = document.getElementById('auditEmail');
       if (auditTarget && checkoutTarget && !checkoutTarget.value) checkoutTarget.value = auditTarget;
+      if (auditEmail && auditEmail.value && emailTarget && !emailTarget.value) emailTarget.value = auditEmail.value;
       document.getElementById('orderModal').classList.remove('hidden');
       document.getElementById('orderModal').classList.add('flex');
     }
+    document.querySelectorAll('[data-package]').forEach(card => card.addEventListener('click', () => openOrderModal(card.dataset.package)));
 
     function closeOrderModal() {
       document.getElementById('orderModal').classList.add('hidden');
@@ -592,12 +548,8 @@
       if (!turnstileReady) {
         status.textContent = 'Security verification is still being configured. Checkout will continue only if the secure payment server permits its approved fallback.';
       }
-      const packageCode = currentSelectedPackage.includes('$499') ? 'GROWTH_SUITE' : ((currentSelectedPackage.includes('CUSTOM') || currentSelectedPackage.includes('$1,000')) ? 'CUSTOM_ENTERPRISE' : 'CORE_AUDIT_FIX');
-      const customAmount = packageCode === 'CUSTOM_ENTERPRISE' ? Number(document.getElementById('customAmount').value) : null;
-      if (packageCode === 'CUSTOM_ENTERPRISE' && (!Number.isFinite(customAmount) || customAmount < 1000 || customAmount > 99999999.99)) {
-        status.textContent = 'Custom checkout requires an agreed amount between $1,000 and $4,500.';
-        return;
-      }
+      const packageCode = String(document.getElementById('selectedPackageCode').value || currentSelectedPackage);
+      if (!Object.prototype.hasOwnProperty.call(SAAS_TIERS, packageCode)) { status.textContent = 'Please select a valid package tier.'; return; }
       button.disabled = true;
       button.textContent = 'Creating secure invoice...';
       status.textContent = 'Connecting securely to payment provider...';
@@ -605,7 +557,7 @@
         const response = await fetch(window.UMMEHIBA_CHECKOUT_API, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'create', package: packageCode, custom_amount_usd: customAmount, email, target_url: targetUrl, turnstile_token: token }),
+          body: JSON.stringify({ action: 'create', package: packageCode, email, target_url: targetUrl, turnstile_token: token }),
           signal: AbortSignal.timeout(20000)
         });
         const responseText = await response.text();
@@ -619,8 +571,8 @@
           const detail = result.error || result.message || result.detail;
           throw new Error('Checkout HTTP ' + response.status + ': ' + (detail || 'Invoice could not be created.'));
         }
-        status.textContent = 'Secure invoice created. Redirecting to payment provider...';
-        window.location.assign(result.invoice_url);
+        status.textContent = 'Secure invoice created. The hosted invoice displays the QR code, BNB Smart Chain address and exact USDT amount.';
+        const invoiceLink = document.createElement('a'); invoiceLink.href = result.invoice_url; invoiceLink.target = '_blank'; invoiceLink.rel = 'noopener noreferrer'; invoiceLink.textContent = 'Open secure NOWPayments invoice'; invoiceLink.className = 'inline-flex mt-3 px-4 py-3 rounded-lg bg-emerald-400 text-slate-950 font-bold'; status.appendChild(document.createElement('br')); status.appendChild(invoiceLink);
       } catch (error) {
         const message = String(error && error.message || 'Unknown network error');
         if (error instanceof TypeError || /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(message)) {
