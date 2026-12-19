@@ -18,10 +18,10 @@
       if (!tier) return;
       const modal = doc.getElementById('checkout-modal') || doc.getElementById('orderModal');
       if (!modal) return;
-      const codeField = doc.getElementById('selectedPackageCode');
+      const codeField = doc.getElementById('checkout-tier');
       const title = doc.getElementById('selectedPackageTitle');
-      const url = doc.getElementById('modalDomain');
-      const email = doc.getElementById('modalEmail');
+      const url = doc.getElementById('checkout-url');
+      const email = doc.getElementById('checkout-email');
       const sourceUrl = doc.getElementById('domainInput');
       const sourceEmail = doc.getElementById('auditEmail');
       if (codeField) codeField.value = code;
