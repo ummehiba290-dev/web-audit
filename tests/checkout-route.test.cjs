@@ -455,9 +455,9 @@ test('safe preflight validates $199/$499 packages and never creates orders or in
       assert.equal(res.payload.supabase.read_only_probe,true);
     }
     assert.equal(calls.length,2);
-    assert.ok(calls.every(x=>x.url==='https://project.supabase.co/rest/v1/rpc/consume_checkout_rate_limit'));
-    assert.equal(calls.every(x=>x.options.method==='POST'), true);
-    assert.ok(!calls.some(x=>x.url.includes('client_orders') || x.url.includes('nowpayments')));
+    assert.ok(calls.every(x=>x.url==='https://project.supabase.co/rest/v1/client_orders?select=order_id&limit=1'));
+    assert.equal(calls.every(x=>x.options.method==='GET'), true);
+    assert.ok(!calls.some(x=>x.url.includes('rpc/consume_checkout_rate_limit') || x.url.includes('nowpayments')));
   } finally { global.fetch=oldFetch; for(const k of Object.keys(process.env)) if(!(k in oldEnv)) delete process.env[k]; Object.assign(process.env,oldEnv); }
 });
 
