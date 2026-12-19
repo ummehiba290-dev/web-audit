@@ -69,7 +69,7 @@
       </div>
       <div class="flex items-center space-x-4">
         <a href="https://ummehiba290-dev.github.io/portfolio/" target="_blank" class="text-sm text-slate-300 hover:text-white transition">Portfolio ↗</a>
-        <a href="#pricing-packages" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm px-4 py-2 rounded-lg transition">Fix My Website ($199)</a>
+        <a href="#pricing-packages" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm px-4 py-2 rounded-lg transition">View all 3 plans</a>
       </div>
     </div>
   </header>
@@ -110,7 +110,7 @@
           <p class="text-sm text-slate-300 mt-1">Live findings are based on the measurement returned for this URL. Unmeasured items are clearly marked.</p>
         </div>
         <a href="#pricing-packages" class="px-6 py-3 rounded-xl bg-red-500 hover:bg-red-400 text-white font-bold text-sm whitespace-nowrap transition shadow-lg">
-          ⚡ Fix All Issues in 48h ($199)
+          ⚡ Compare all 3 plans
         </a>
       </div>
 
@@ -438,22 +438,19 @@
       const queryEmail = new URLSearchParams(window.location.search).get('email') || '';
       const validEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
       const safeEmail = validEmail(typedEmail) ? typedEmail : (validEmail(queryEmail) ? queryEmail : '');
-      const addButton = (label, pkg, style) => {
+      const addPlanLink = (label, style) => {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'px-5 py-3 rounded-xl font-bold text-sm ' + style;
         button.textContent = label;
         button.addEventListener('click', () => {
-          document.getElementById('modalDomain').value = url;
-          if (safeEmail) document.getElementById('modalEmail').value = safeEmail;
-          openOrderModal(pkg);
-          document.getElementById('modalDomain').value = url;
-          if (safeEmail) document.getElementById('modalEmail').value = safeEmail;
+          document.getElementById('pricing-packages').scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
         actions.appendChild(button);
       };
-      addButton('Choose $199 Core Fix', 'Speed, SEO & Core Vitals Fix ($199)', 'bg-slate-100 text-slate-950');
-      addButton('Explore $499 Modernization', 'Growth & AI Suite ($499)', 'bg-emerald-500 text-slate-950');
+      addPlanLink('Diagnostic Report — $29 USDT', 'bg-slate-100 text-slate-950');
+      addPlanLink('Turnkey Speed Bundle — $99 USDT (Recommended)', 'bg-emerald-500 text-slate-950');
+      addPlanLink('Enterprise Modernization Suite — $199 USDT', 'bg-slate-100 text-slate-950');
     }
 
     auditForm.addEventListener('submit', function(e) {
@@ -702,10 +699,11 @@
     // Stable public browser API for inline controls and integrations.
     window.openCheckoutModal = function(packageType, price) {
       const label = String(packageType || '').toLowerCase();
-      const amount = Number(price || (label.includes('growth') || label.includes('499') ? 499 : 199));
-      const pkg = amount >= 499 || label.includes('growth') || label.includes('499')
-        ? 'Growth & AI Suite ($499)'
-        : (label.includes('custom') ? 'CUSTOM Enterprise Development ($1,000–$4,500+)' : 'Speed, SEO & Core Vitals Fix ($199)');
+      const amount = Number(price || 99);
+      const pkg = amount <= 29 || label.includes('diagnostic')
+        ? 'DIAGNOSTIC_REPORT'
+        : (amount >= 199 || label.includes('enterprise') || label.includes('modernization')
+          ? 'ENTERPRISE_MODERNIZATION' : 'TURNKEY_SPEED_BUNDLE');
       window.openOrderModal(pkg);
       const domain = document.getElementById('modalDomain');
       if (domain && !domain.value) domain.value = document.getElementById('domainInput')?.value || '';
