@@ -39,9 +39,9 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn('data-package="ENTERPRISE_MODERNIZATION"', self.html)
         self.assertIn("const SAAS_TIERS = Object.freeze", self.html)
         self.assertIn("currentSelectedPackage = 'TURNKEY_SPEED_BUNDLE'", self.html)
-        self.assertIn("selectedPackageCode", self.html)
+        self.assertIn('id="checkout-tier"', self.html)
         self.assertIn("window.UMMEHIBA_CHECKOUT_API", self.html)
-        self.assertIn("action: 'create', package: packageCode", self.html)
+        self.assertIn("action: 'create', package: tier", Path("checkout-form.js").read_text(encoding="utf-8"))
 
     def test_browser_does_not_fetch_arbitrary_visitor_target(self):
         self.assertNotIn("fetch(url, { method: 'GET'", self.html)

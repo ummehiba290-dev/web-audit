@@ -6,9 +6,9 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const TIERS = Object.freeze({
-    DIAGNOSTIC_REPORT: { title: 'Diagnostic Report — $29 USDT', amount: 29 },
-    TURNKEY_SPEED_BUNDLE: { title: 'Turnkey Speed Bundle — $99 USDT', amount: 99 },
-    ENTERPRISE_MODERNIZATION: { title: 'Enterprise Modernization Suite — $199 USDT', amount: 199 }
+    DIAGNOSTIC_REPORT: { title: 'Diagnostic Report', amount: 29 },
+    TURNKEY_SPEED_BUNDLE: { title: 'Turnkey Speed Bundle', amount: 99 },
+    ENTERPRISE_MODERNIZATION: { title: 'Enterprise Modernization Suite', amount: 199 }
   });
   function install(doc, win) {
     if (!doc || doc.__auditosCheckoutDelegationInstalled) return;
@@ -16,22 +16,24 @@
     const show = (code) => {
       const tier = TIERS[code];
       if (!tier) return;
-      const modal = doc.getElementById('checkout-modal') || doc.getElementById('orderModal');
+      const modal = doc.getElementById('checkout-modal');
       if (!modal) return;
-      const codeField = doc.getElementById('selectedPackageCode');
+      const codeField = doc.getElementById('checkout-tier');
       const title = doc.getElementById('selectedPackageTitle');
-      const url = doc.getElementById('modalDomain');
-      const email = doc.getElementById('modalEmail');
+      const priceBadge = doc.getElementById('checkout-price-display');
+      const url = doc.getElementById('checkout-url');
+      const email = doc.getElementById('checkout-email');
       const sourceUrl = doc.getElementById('domainInput');
       const sourceEmail = doc.getElementById('auditEmail');
       if (codeField) codeField.value = code;
       if (title) title.textContent = tier.title;
+      if (priceBadge) priceBadge.textContent = String.fromCharCode(36) + tier.amount + ' USDT';
       if (url && !url.value && sourceUrl) url.value = sourceUrl.value || '';
       if (email && !email.value && sourceEmail) email.value = sourceEmail.value || '';
       const amount = doc.getElementById('customAmount');
       const amountWrap = doc.getElementById('customAmountWrap');
       if (amountWrap) amountWrap.classList.add('hidden');
-      if (amount && amountWrap) amount.value = String(tier.amount);
+      if (amount) amount.value = String(tier.amount);
       modal.classList.remove('hidden');
       modal.classList.add('active', 'flex');
       modal.setAttribute('aria-hidden', 'false');
@@ -58,25 +60,24 @@
           }
           return;
         }
-        const modal = doc.getElementById('checkout-modal') || doc.getElementById('orderModal');
+        const modal = doc.getElementById('checkout-modal');
         if (modal && (target === modal || target && target.closest && target.closest('[data-checkout-close]'))) hide(modal);
-      } catch (error) {
+      } catch (_) {
         const status = doc.getElementById('checkoutStatus');
         if (status) status.textContent = 'Checkout could not open. Please refresh and retry.';
       }
     }, true);
     doc.addEventListener('keydown', function (event) {
       if (event.key !== 'Escape') return;
-      hide(doc.getElementById('checkout-modal') || doc.getElementById('orderModal'));
+      hide(doc.getElementById('checkout-modal'));
     });
-    // Keep scanner failures isolated from the purchase controls and their listeners.
     const wrapScanner = () => {
       try {
         const original = win.runWebsiteAudit;
         if (typeof original !== 'function' || original.__auditosCheckoutSafe) return;
         const safe = async function (...args) {
           try { return await original.apply(this, args); }
-          catch (error) {
+          catch (_) {
             const loading = doc.getElementById('loadingBox');
             if (loading) loading.classList.add('hidden');
             const fallback = doc.getElementById('auditFallbackMessage');

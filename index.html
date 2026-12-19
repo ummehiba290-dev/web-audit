@@ -51,6 +51,7 @@
 </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="./styles.css">
+  <script src="./checkout-form.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     body { font-family: 'Inter', sans-serif; background-color: #07090e; color: #f8fafc; }
@@ -184,11 +185,13 @@
     <div class="glass max-w-md w-full rounded-2xl p-8 border border-slate-700 relative">
       <button type="button" data-checkout-close class="absolute top-4 right-4 text-slate-400 hover:text-white text-2xl" aria-label="Close checkout">&times;</button>
       <span class="text-xs font-bold text-emerald-400 uppercase">Instant Project Onboarding</span>
-      <h3 id="selectedPackageTitle" class="text-xl font-extrabold text-white mt-1 mb-4">Turnkey Speed Bundle — $99 USDT</h3>
-      <form id="checkoutForm" class="space-y-4">
+      <h3 id="selectedPackageTitle" class="text-xl font-extrabold text-white mt-1 mb-1">Turnkey Speed Bundle</h3>
+      <span id="checkout-price-display" class="inline-flex mb-4 rounded-full bg-emerald-500/15 border border-emerald-500/40 px-3 py-1 text-sm font-bold text-emerald-300">$99 USDT</span>
+      <form id="checkout-form" class="space-y-4">
+        <input type="hidden" id="checkout-tier" name="tier" value="TURNKEY_SPEED_BUNDLE">
         <div>
           <label class="block text-xs text-slate-400 mb-1">Your Website URL</label>
-          <input type="text" id="modalDomain" required placeholder="yourcompany.com" class="w-full px-4 py-3 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm" />
+          <input type="url" id="checkout-url" name="url" required placeholder="yourcompany.com" class="w-full px-4 py-3 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm" />
         </div>
         <div id="customAmountWrap" class="hidden">
           <label class="block text-xs text-slate-400 mb-1">Agreed project amount (USD, $1,000+)</label>
@@ -197,7 +200,7 @@
         </div>
         <div>
           <label class="block text-xs text-slate-400 mb-1">Corporate Email Address</label>
-          <input type="email" id="modalEmail" required placeholder="you@yourcompany.com" class="w-full px-4 py-3 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm" />
+          <input type="email" id="checkout-email" name="email" required placeholder="you@yourcompany.com" class="w-full px-4 py-3 rounded-lg bg-slate-900 border border-slate-700 text-white text-sm" />
         </div>
         <input type="text" id="websiteHoneypot" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hidden" />
         <div>
@@ -206,8 +209,9 @@
           <p class="text-xs text-slate-500 mt-2">The hosted NOWPayments invoice shows the exact amount and payment instructions. Fulfillment starts only after independent provider verification.</p>
         </div>
         <div id="turnstileWidget" class="hidden min-h-16" data-sitekey=""></div>
+        <div id="checkout-error-banner" class="hidden rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300" role="alert"></div>
         <p id="checkoutStatus" class="text-xs text-slate-300" role="status" aria-live="polite"></p>
-        <button type="submit" class="w-full py-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition">
+        <button type="submit" id="checkout-submit-btn" class="w-full py-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm transition">
           Create secure USDT-BEP20 invoice →
         </button>
       </form>
@@ -391,7 +395,7 @@
         renderPageSpeedVitals(metrics.vitals || {});
         document.getElementById('scoreAi').textContent = 'N/A';
         document.getElementById('scoreLoss').textContent = 'Not measured';
-        document.getElementById('modalDomain').value = url;
+        safeSetValue('checkout-url', url);
         loadingBox.classList.add('hidden');
         resultsDashboard.classList.remove('hidden');
         resultsDashboard.scrollIntoView({ behavior: 'smooth' });
@@ -404,7 +408,7 @@
         document.getElementById('scoreSeo').textContent = 'N/A';
         document.getElementById('scoreAi').textContent = 'N/A';
         document.getElementById('scoreLoss').textContent = 'Not measured';
-        document.getElementById('modalDomain').value = url;
+        safeSetValue('checkout-url', url);
         fallbackMessage.textContent = (rateLimited
           ? 'PageSpeed rate limit (HTTP 429). Lightweight fallback results: '
           : 'PageSpeed measurement unavailable. Lightweight fallback results: ') +
@@ -464,7 +468,7 @@
       const emailParam = params.get('email') || '';
       if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailParam)) {
         document.getElementById('auditEmail').value = emailParam;
-        document.getElementById('modalEmail').value = emailParam;
+        safeSetValue('checkout-email', emailParam);
       }
       if (!siteParam) return;
       const validatedUrl = cleanDomainName(siteParam);
@@ -475,41 +479,61 @@
         return;
       }
       domainInput.value = validatedUrl;
-      document.getElementById('modalDomain').value = validatedUrl;
+      safeSetValue('checkout-url', validatedUrl);
       runWebsiteAudit(validatedUrl);
     });
 
-    const SAAS_TIERS = Object.freeze({DIAGNOSTIC_REPORT:{title:'Diagnostic Report — $29 USDT',amount:29},TURNKEY_SPEED_BUNDLE:{title:'Turnkey Speed Bundle — $99 USDT',amount:99},ENTERPRISE_MODERNIZATION:{title:'Enterprise Modernization Suite — $199 USDT',amount:199}});
+    const SAAS_TIERS = Object.freeze({DIAGNOSTIC_REPORT:{title:'Diagnostic Report',amount:29},TURNKEY_SPEED_BUNDLE:{title:'Turnkey Speed Bundle',amount:99},ENTERPRISE_MODERNIZATION:{title:'Enterprise Modernization Suite',amount:199}});
     let currentSelectedPackage = 'TURNKEY_SPEED_BUNDLE';
+
+    function safeSetValue(elementId, value) {
+      const el = document.getElementById(elementId);
+      if (el) { el.value = value == null ? '' : String(value); return true; }
+      console.warn('[AuditOS SafeDOM] Element #' + elementId + ' not found in DOM.');
+      return false;
+    }
+    function safeSetText(elementId, value) {
+      const el = document.getElementById(elementId);
+      if (el) { el.textContent = value == null ? '' : String(value); return true; }
+      return false;
+    }
+    window.safeSetCheckoutValue = safeSetValue;
+    window.safeSetCheckoutText = safeSetText;
+
     function openOrderModal(packageCode) {
       const selected = SAAS_TIERS[packageCode] ? packageCode : 'TURNKEY_SPEED_BUNDLE';
       currentSelectedPackage = selected;
-      document.getElementById('selectedPackageCode').value = selected;
-      document.getElementById('selectedPackageTitle').textContent = SAAS_TIERS[selected].title;
-      const auditTarget = cleanDomainName(document.getElementById('domainInput').value);
-      const checkoutTarget = document.getElementById('modalDomain');
-      const emailTarget = document.getElementById('modalEmail');
+      const tier = SAAS_TIERS[selected];
+      safeSetValue('checkout-tier', selected);
+      safeSetText('selectedPackageTitle', tier.title);
+      safeSetText('checkout-price-display', '$' + tier.amount + ' USDT');
+      const auditDomain = document.getElementById('domainInput');
+      const checkoutDomain = document.getElementById('checkout-url');
       const auditEmail = document.getElementById('auditEmail');
-      if (auditTarget && checkoutTarget && !checkoutTarget.value) checkoutTarget.value = auditTarget;
-      if (auditEmail && auditEmail.value && emailTarget && !emailTarget.value) emailTarget.value = auditEmail.value;
-      document.getElementById('checkout-modal').classList.remove('hidden');
-      document.getElementById('checkout-modal').classList.add('flex');
+      const checkoutEmail = document.getElementById('checkout-email');
+      if (auditDomain && checkoutDomain && !checkoutDomain.value) safeSetValue('checkout-url', auditDomain.value);
+      if (auditEmail && auditEmail.value && checkoutEmail && !checkoutEmail.value) safeSetValue('checkout-email', auditEmail.value);
+      const modal = document.getElementById('checkout-modal');
+      if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); modal.setAttribute('aria-hidden', 'false'); }
     }
+    window.openOrderModal = openOrderModal;
     document.querySelectorAll('[data-package]').forEach(card => card.addEventListener('click', () => openOrderModal(card.dataset.package)));
 
     function closeOrderModal() {
-      document.getElementById('checkout-modal').classList.add('hidden');
-      document.getElementById('checkout-modal').classList.remove('flex');
+      const modal = document.getElementById('checkout-modal');
+      if (modal) { modal.classList.add('hidden'); modal.classList.remove('flex'); modal.setAttribute('aria-hidden', 'true'); }
     }
+    window.closeOrderModal = closeOrderModal;
 
-    // Configure these public values after deploying the API and registering Turnstile.
     window.UMMEHIBA_CHECKOUT_API = 'https://web-audit-pi.vercel.app/api/create-order';
-    const turnstileSiteKey = String(document.getElementById('turnstileWidget').dataset.sitekey || '').trim();
+    const turnstileElement = document.getElementById('turnstileWidget');
+    const turnstileSiteKey = String(turnstileElement && turnstileElement.dataset ? turnstileElement.dataset.sitekey || '' : '').trim();
     const turnstileConfigured = Boolean(turnstileSiteKey && !turnstileSiteKey.startsWith('REPLACE_'));
     let turnstileWidgetId = null;
     function renderCheckoutTurnstile() {
       if (!turnstileConfigured || window.turnstile || document.getElementById('turnstileApiScript')) return;
       const widget = document.getElementById('turnstileWidget');
+      if (!widget) return;
       widget.classList.remove('hidden');
       const script = document.createElement('script');
       script.id = 'turnstileApiScript';
@@ -524,71 +548,23 @@
     }
     window.addEventListener('load', renderCheckoutTurnstile);
 
-    window.submitCheckoutForm = async function(e) {
-      e.preventDefault();
-      const status = document.getElementById('checkoutStatus');
-      const checkoutForm = document.getElementById('checkoutForm');
-      const button = checkoutForm.querySelector('button[type="submit"]');
-      const targetUrl = cleanDomainName(document.getElementById('modalDomain').value);
-      const email = document.getElementById('modalEmail').value.trim();
-      if (!targetUrl) { status.textContent = 'Please enter a valid public website URL.'; return; }
-      if (document.getElementById('websiteHoneypot').value) return;
-      // If Turnstile is unavailable, the API applies its durable Supabase
-      // IP rate limiter and fails closed if that protection cannot be reached.
-      let turnstileReady = turnstileConfigured && Boolean(window.turnstile && turnstileWidgetId !== null);
-      let token = '';
-      if (turnstileReady) {
-        try { token = window.turnstile.getResponse(turnstileWidgetId) || ''; }
-        catch (_) { turnstileReady = false; status.textContent = 'Security widget failed. Trying the protected fallback; server-side checks still apply.'; }
-      }
-      if (turnstileReady && !token) { status.textContent = 'Please complete the security check.'; return; }
-      if (!turnstileReady) {
-        status.textContent = 'Security verification is still being configured. Checkout will continue only if the secure payment server permits its approved fallback.';
-      }
-      const packageCode = String(document.getElementById('selectedPackageCode').value || currentSelectedPackage);
-      if (!Object.prototype.hasOwnProperty.call(SAAS_TIERS, packageCode)) { status.textContent = 'Please select a valid package tier.'; return; }
-      button.disabled = true;
-      button.textContent = 'Creating secure invoice...';
-      status.textContent = 'Connecting securely to payment provider...';
-      try {
-        const response = await fetch(window.UMMEHIBA_CHECKOUT_API, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'create', package: packageCode, email, target_url: targetUrl, turnstile_token: token }),
-          signal: AbortSignal.timeout(20000)
-        });
-        const responseText = await response.text();
-        let result;
-        try {
-          result = responseText ? JSON.parse(responseText) : {};
-        } catch (_) {
-          throw new Error('Checkout server returned HTTP ' + response.status + ' with a non-JSON response. Please contact support.');
-        }
-        if (!response.ok || !(result.success || result.ok) || !result.invoice_url) {
-          const detail = result.error || result.message || result.detail;
-          throw new Error('Checkout HTTP ' + response.status + ': ' + (detail || 'Invoice could not be created.'));
-        }
-        status.textContent = 'Secure invoice created. The hosted invoice displays the QR code, BNB Smart Chain address and exact USDT amount.';
-        const invoiceLink = document.createElement('a'); invoiceLink.href = result.invoice_url; invoiceLink.target = '_blank'; invoiceLink.rel = 'noopener noreferrer'; invoiceLink.textContent = 'Open secure NOWPayments invoice'; invoiceLink.className = 'inline-flex mt-3 px-4 py-3 rounded-lg bg-emerald-400 text-slate-950 font-bold'; status.appendChild(document.createElement('br')); status.appendChild(invoiceLink);
-      } catch (error) {
-        const message = String(error && error.message || 'Unknown network error');
-        if (error instanceof TypeError || /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(message)) {
-          status.textContent = 'Network request failed. Endpoint attempted: ' + window.UMMEHIBA_CHECKOUT_API +
-            '. Check your internet connection and Vercel deployment/status, then retry. No payment was confirmed.';
-        } else if (error && error.name === 'TimeoutError') {
-          status.textContent = 'Checkout request timed out. Endpoint attempted: ' + window.UMMEHIBA_CHECKOUT_API +
-            '. Check Vercel status and retry. No payment was confirmed.';
-        } else {
-          status.textContent = message;
-        }
-        if (window.turnstile && turnstileWidgetId !== null) window.turnstile.reset(turnstileWidgetId);
-      } finally {
-        button.disabled = false;
-        button.textContent = 'Continue to secure USDT-BEP20 checkout →';
-      }
-    };
-    document.getElementById('checkoutForm').addEventListener('submit', window.submitCheckoutForm);
-
+    const checkoutFormElement = document.getElementById('checkout-form');
+    if (checkoutFormElement && window.AuditOSCheckout) {
+      window.submitCheckoutForm = window.AuditOSCheckout.createSubmitHandler({
+        document,
+        fetchImpl: (...args) => window.fetch(...args),
+        endpoint: window.UMMEHIBA_CHECKOUT_API,
+        cleanUrl: cleanDomainName,
+        fallbackTier: () => currentSelectedPackage,
+        getTurnstileToken: () => {
+          if (!turnstileConfigured || !window.turnstile || turnstileWidgetId === null) return '';
+          try { return window.turnstile.getResponse(turnstileWidgetId) || ''; } catch (_) { return ''; }
+        },
+        resetTurnstile: () => { if (window.turnstile && turnstileWidgetId !== null) window.turnstile.reset(turnstileWidgetId); },
+        redirect: url => { window.location.assign(url); }
+      });
+      checkoutFormElement.addEventListener('submit', window.submitCheckoutForm);
+    }
     (() => {
       const modal = document.getElementById('bundlePreviewModal');
       const open = document.getElementById('openBundlePreview');
@@ -614,7 +590,7 @@
       }
       const loading = document.getElementById('loadingBox');
       if (loading) loading.classList.add('hidden');
-      const form = document.getElementById('checkoutForm');
+      const form = document.getElementById('checkout-form');
       const button = form && form.querySelector('button[type="submit"]');
       if (button) {
         button.disabled = false;
@@ -673,7 +649,7 @@
       }
     }
 
-    ['auditForm', 'checkoutForm'].forEach((id) => {
+    ['auditForm', 'checkout-form'].forEach((id) => {
       const form = document.getElementById(id);
       if (!form || form.dataset.auditosGuardInstalled) return;
       form.dataset.auditosGuardInstalled = 'true';
@@ -705,8 +681,8 @@
         : (amount >= 199 || label.includes('enterprise') || label.includes('modernization')
           ? 'ENTERPRISE_MODERNIZATION' : 'TURNKEY_SPEED_BUNDLE');
       window.openOrderModal(pkg);
-      const domain = document.getElementById('modalDomain');
-      if (domain && !domain.value) domain.value = document.getElementById('domainInput')?.value || '';
+      const domain = document.getElementById('checkout-url');
+      if (domain && !domain.value) safeSetValue('checkout-url', document.getElementById('domainInput')?.value || '');
     };
     window.closeCheckoutModal = function() { window.closeOrderModal(); };
     window.runFreeAudit = function() {
