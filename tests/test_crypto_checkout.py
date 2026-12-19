@@ -246,6 +246,42 @@ class TestCryptoCheckout(unittest.TestCase):
                 _process_ipn({"payment_id": payment_id}, "valid-signature")
         alert.assert_not_called()
 
+    def test_invalid_paid_transition_rpc_response_never_sends_alert(self):
+        order_id = "123e4567-e89b-12d3-a456-426614174000"
+        invoice_id = "987654321"
+        payment_id = "12345"
+        invoice = {"id": invoice_id, "payment_id": payment_id, "order_id": order_id}
+        verified = {
+            "payment_id": payment_id, "invoice_id": invoice_id,
+            "payment_status": "finished", "order_id": order_id,
+            "pay_currency": "usdtbsc", "price_currency": "usd",
+            "price_amount": "99.00", "pay_amount": "99.00",
+            "actually_paid": "99.00", "payin_hash": "0x" + "e" * 64,
+        }
+        def fake_request(url, headers=None, **kwargs):
+            return invoice if "/invoice/" in url else verified
+        def fake_supabase(method, resource, payload=None, query=""):
+            if method == "GET":
+                return [{
+                    "order_id": order_id, "amount_usd": "99.00",
+                    "package_type": "TURNKEY_SPEED_BUNDLE", "pay_currency": "usdtbsc",
+                    "payment_status": "WAITING", "provider_payment_id": None,
+                    "provider_invoice_id": invoice_id,
+                }]
+            if resource == "rpc/mark_client_order_paid":
+                return []
+            raise AssertionError("Unexpected Supabase request")
+        with patch.dict("os.environ", {
+            "NOWPAYMENTS_IPN_SECRET": "invoice-test-secret",
+            "NOWPAYMENTS_API_KEY": "test-nowpayments-key",
+        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
+             patch("api.crypto_checkout._request_json", side_effect=fake_request), \
+             patch("api.crypto_checkout._supabase", side_effect=fake_supabase), \
+             patch("api.crypto_checkout._send_verified_payment_alert") as alert:
+            with self.assertRaisesRegex(RuntimeError, "invalid database result"):
+                _process_ipn({"invoice_id": invoice_id}, "valid-signature")
+        alert.assert_not_called()
+
     def test_invoice_id_without_resolved_payment_stays_pending(self):
         invoice_id = "987654321"
         with patch.dict("os.environ", {
