@@ -64,139 +64,109 @@ def minify_js(s):
     return rjsmin.jsmin(s)
 
 def build_optimization_zip(url, report, output_path):
-    """Build a strictly non-executable client bundle; JavaScript is never packaged."""
+    """Build the exact five-file Option B archive in memory before writing it."""
     from html import escape
-
+    from io import BytesIO
     html = read_public(url).decode("utf-8", "replace")
-    page = Page()
-    page.feed(html)
-    base = urlsplit(url)
-
-    css_chunks = []
-    seen = set()
-    css_assets = []
-    for raw in page.css:
-        if len(css_assets) >= 30:
-            break
-        asset_url = urljoin(url, raw)
-        parsed = urlsplit(asset_url)
-        if parsed.scheme not in ("http", "https") or parsed.hostname != base.hostname:
-            continue
-        asset_url = urlunsplit((parsed.scheme, parsed.netloc, parsed.path, parsed.query, ""))
-        if asset_url in seen:
-            continue
+    page = Page(); page.feed(html); base = urlsplit(url)
+    css_chunks=[]; seen=set()
+    for raw in page.css[:30]:
+        asset_url=urljoin(url,raw); parsed=urlsplit(asset_url)
+        if parsed.scheme not in ("http","https") or parsed.hostname != base.hostname: continue
+        asset_url=urlunsplit((parsed.scheme,parsed.netloc,parsed.path,parsed.query,""))
+        if asset_url in seen: continue
         seen.add(asset_url)
         try:
-            source_bytes = read_public(asset_url, 5_000_000)
-            optimized = minify_css(source_bytes.decode("utf-8", "replace"))
-            if optimized:
-                css_chunks.append(optimized)
-                css_assets.append({"url": asset_url, "bytes_before": len(source_bytes),
-                                   "bytes_after": len(optimized.encode("utf-8"))})
-        except Exception as exc:
-            css_assets.append({"url": asset_url, "error": type(exc).__name__})
+            source=read_public(asset_url,5_000_000)
+            css=minify_css(source.decode("utf-8","replace"))
+            if css: css_chunks.append(css)
+        except Exception: continue
+    for match in re.finditer(r"<style\b[^>]*>([\s\S]*?)</style\s*>",html,re.I):
+        if match.group(1).strip(): css_chunks.append(minify_css(match.group(1)))
+    perf=report.get("performance_score"); seo=report.get("seo_score")
+    lcp=(report.get("lcp") or {}).get("display") or "Unavailable"
+    ttfb=(report.get("ttfb") or {}).get("display") or "Unavailable"
+    report_html="""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Interactive website audit report</title><style>body{font:16px/1.6 system-ui;max-width:850px;margin:3rem auto;padding:0 1rem;color:#172033}article{border:1px solid #ccd3df;border-radius:12px;padding:1rem;margin:1rem 0}summary{cursor:pointer;font-weight:700}button{padding:.65rem 1rem;cursor:pointer}</style></head><body><h1>Website performance audit</h1><p><strong>Website:</strong> <a href="{url}">{url}</a></p><article><h2>Measured results</h2><p>Mobile performance: {perf}/100</p><p>Technical SEO: {seo}/100</p><p>LCP: {lcp}</p><p>TTFB: {ttfb}</p></article><article><details open><summary>Findings and next steps</summary><p>Review the attached CSS against your theme and accessibility requirements. Test changes on staging before production.</p><p>Scores are measurements from this audit run, not ranking or revenue guarantees.</p></details></article><button type="button" id="copy-summary">Copy audit summary</button><p id="copy-status" aria-live="polite"></p><script>document.getElementById('copy-summary').addEventListener('click',async()=>{const t=document.querySelector('article').innerText;try{await navigator.clipboard.writeText(t);document.getElementById('copy-status').textContent='Summary copied.'}catch(_){document.getElementById('copy-status').textContent='Copy unavailable; select the report text manually.'}});</script></body></html>""".format(url=escape(str(url),quote=True),perf=escape(str(perf if perf is not None else "Unavailable")),seo=escape(str(seo if seo is not None else "Unavailable")),lcp=escape(str(lcp)),ttfb=escape(str(ttfb)))
+    critical_css="\n\n".join(x for x in css_chunks if x) or "/* No same-origin critical CSS could be safely extracted. */"
+    defer_loader="""/* Optional source helper. It loads only assets explicitly marked data-defer-src. */
+(function () {
+  "use strict";
+  function loadDeferredAssets() {
+    document.querySelectorAll("script[data-defer-src]").forEach(function (node) {
+      var src = node.getAttribute("data-defer-src");
+      if (!src || node.dataset.deferLoaded === "true") return;
+      var script = document.createElement("script");
+      script.src = src; script.async = true; script.dataset.optionBLoaded = "true";
+      node.dataset.deferLoaded = "true"; node.parentNode.insertBefore(script, node.nextSibling);
+    });
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", loadDeferredAssets, { once: true });
+  else loadDeferredAssets();
+})();"""
+    image_guide="""# Image optimization guide
 
-    # Inline styles are safe CSS deliverables; script elements and .js URLs
-    # are deliberately ignored and no JavaScript is downloaded or archived.
-    for match in re.finditer(r"<style\b[^>]*>([\s\S]*?)</style\s*>", html, re.IGNORECASE):
-        source = match.group(1)
-        if source.strip():
-            css_chunks.append(minify_css(source))
-
-    schema = {
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        "url": page.canonical or url,
-        "name": page.title or page.meta.get("og:site_name") or (base.hostname or ""),
-    }
-    description = page.meta.get("description") or page.meta.get("og:description")
-    if description:
-        schema["description"] = description
-
-    perf = report.get("performance_score")
-    seo = report.get("seo_score")
-    summary_html = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Website audit summary</title></head><body>
-<h1>Website audit summary</h1>
-<p><strong>Website:</strong> <a href="{url}">{url}</a></p>
-<p><strong>Mobile performance:</strong> {perf}</p>
-<p><strong>SEO:</strong> {seo}</p>
-<p><strong>Scan status:</strong> {status}</p>
-<p>This is an advisory report. No website files were changed or deployed.</p>
-</body></html>""".format(
-        url=escape(str(url), quote=True), perf=escape(str(perf if perf is not None else "Unavailable")),
-        seo=escape(str(seo if seo is not None else "Unavailable")),
-        status=escape(str(report.get("scan_status", "UNKNOWN"))),
-    )
-    guide = """UMMEHIBA ENTERPRISES — IMPLEMENTATION GUIDE
-
-This archive contains non-executable audit and implementation reference files only.
-
-1. Review audit_report.json and audit_summary.html.
-2. Review optimized_styles.css before using it. It combines minified same-origin and inline CSS found during the scan.
-3. Review schema_structured_data.json. Treat it as a candidate and validate business facts before publishing.
-4. Back up your website and test any proposed CSS or structured-data changes in a staging environment.
-5. Have your website administrator review compatibility, accessibility, caching, and SEO effects.
-6. Deploy changes only after explicit authorization and successful staging tests.
-
-SECURITY NOTE
-This ZIP intentionally contains no JavaScript files, scripts, executables, or installable code.
-No changes have been deployed to the live website.
+1. Keep an original backup. Export photographs as WebP; use AVIF where your pipeline and target browsers support it.
+2. Generate responsive widths (for example 480w, 800w, 1200w) and use srcset/sizes that match the layout.
+3. Retain a sensible fallback src, intrinsic width and height, and descriptive alt text.
+4. Lazy-load below-the-fold images; do not lazy-load the likely Largest Contentful Paint image.
+5. Compare visual quality, transparency, crop and mobile rendering before publishing.
+6. Measure again with PageSpeed Insights after staging deployment. Results vary by device, network, cache and content.
 """
+    readme="""UMMEHIBA ENTERPRISES — OPTION B TURNKEY FILE BUNDLE
 
-    out = Path(output_path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    archive_files = {
-        "audit_report.json": json.dumps(report, indent=2, ensure_ascii=False),
-        "audit_summary.html": summary_html,
-        "optimized_styles.css": "\n\n".join(x for x in css_chunks if x),
-        "schema_structured_data.json": json.dumps(schema, indent=2, ensure_ascii=False),
-        "implementation_guide.txt": guide,
-    }
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
-        for name, content in archive_files.items():
-            archive.writestr(name, content.encode("utf-8"))
+Exactly five reviewable files are included. No account access or client credentials are required.
+Nothing has been installed, uploaded, or deployed to your website.
 
-    # Fail closed if any unexpected or executable member enters the archive.
-    with zipfile.ZipFile(out, "r") as archive:
-        names = set(archive.namelist())
-        expected = set(archive_files)
-        if names != expected:
-            raise RuntimeError("ZIP contents differ from the approved non-executable allowlist.")
-        if any(name.lower().endswith((".js", ".mjs", ".cjs", ".exe", ".dll", ".sh", ".bat", ".ps1", ".py")) for name in names):
-            raise RuntimeError("Executable content detected in client ZIP.")
-        for info in archive.infolist():
-            if info.file_size > 10_000_000:
-                raise RuntimeError("ZIP member exceeds the per-file safety limit.")
+FILES
+1. audit-report.html — interactive report with measured audit results.
+2. critical-speed.css — extracted/minified CSS candidate; review before use.
+3. defer-loader.js — optional JavaScript source helper; it loads only scripts you explicitly mark.
+4. image-optimization-guide.md — WebP/AVIF and responsive image guidance.
+5. README.txt — these installation notes.
 
-    return {
-        "zip_path": str(out),
-        "assets_found": len(page.css),
-        "assets_optimized": len(css_chunks),
-        "css_assets": css_assets,
-        "deliverables": sorted(archive_files),
-        "executable_files": 0,
-        "bytes": out.stat().st_size,
-    }
+SAFE INSTALLATION
+1. Back up your website and retain the current theme/assets.
+2. Open audit-report.html locally and review findings.
+3. Ask your existing website maintainer to review CSS and JavaScript source.
+4. Test changes in staging; do not paste unreviewed code into production.
+5. Convert and test images using the accompanying guide.
+6. Deploy only after your approval and successful staging tests.
+
+This is a file-only, non-invasive handoff. It does not require GitHub, Vercel, cPanel, FTP, SSH, or hosting credentials.
+"""
+    files={"audit-report.html":report_html,"critical-speed.css":critical_css,"defer-loader.js":defer_loader,"image-optimization-guide.md":image_guide,"README.txt":readme}
+    phone_re=re.compile(r"(?<![A-Za-z0-9])(?:\+?\d[\d(). \-]{8,}\d)(?![A-Za-z0-9])")
+    for name,content in files.items():
+        if phone_re.search(content) or re.search(r"(?:wa\.me|api\.whatsapp\.com)",content,re.I):
+            raise ValueError("Contact-policy violation in Option B deliverable: "+name)
+    buffer=BytesIO()
+    with zipfile.ZipFile(buffer,"w",zipfile.ZIP_DEFLATED) as archive:
+        for name,content in files.items(): archive.writestr(name,content.encode("utf-8"))
+    payload=buffer.getvalue()
+    out=Path(output_path); out.parent.mkdir(parents=True,exist_ok=True); out.write_bytes(payload)
+    with zipfile.ZipFile(BytesIO(payload),"r") as archive:
+        names=set(archive.namelist())
+        if names != set(files): raise RuntimeError("Option B archive must contain the exact five approved files.")
+        forbidden=(".exe",".dll",".sh",".bat",".ps1",".bin",".py",".com")
+        if any(n.lower().endswith(forbidden) for n in names): raise RuntimeError("Forbidden binary or OS executable found.")
+    return {"zip_path":str(out),"assets_found":len(page.css),"assets_optimized":len(css_chunks),"deliverables":sorted(files),"os_executable_files":0,"javascript_source_included":True,"bytes":len(payload)}
 
 def send_delivery_email(email,url,report,zip_path):
-    user=os.getenv("GMAIL_USER","").strip(); password=os.getenv("GMAIL_APP_PASSWORD","").strip()
+    user=os.getenv("GMAIL_SMTP_USER","").strip() or os.getenv("GMAIL_USER","").strip()
+    password=os.getenv("GMAIL_SMTP_APP_PASSWORD","").strip() or os.getenv("GMAIL_APP_PASSWORD","").strip()
     if not user or not password: raise RuntimeError("Gmail SMTP credentials missing")
     p=Path(zip_path)
     if not p.is_file() or p.stat().st_size>20_000_000: raise RuntimeError("ZIP missing or too large for safe email attachment")
-    mid=make_msgid()
-    msg=EmailMessage(); msg["Message-ID"]=mid; msg["From"]=f"Ummehiba Enterprises <{user}>"; msg["To"]=email
-    msg["Subject"]=f"Website audit & optimization bundle — {urlsplit(url).hostname}"
+    mid=make_msgid(); msg=EmailMessage()
+    msg["Message-ID"]=mid; msg["From"]=f"Ummehiba Enterprises <{user}>"; msg["To"]=email
+    msg["Subject"]=f"Website audit & Option B turnkey bundle — {urlsplit(url).hostname}"
     lcp=report.get("lcp") or {}; ttfb=report.get("ttfb") or {}
-    msg.set_content("\n".join(["Hello,","Your audit report and tailored ZIP bundle are attached.",
-      f"Website: {url}",f"Mobile performance: {report.get('performance_score')}/100",
-      f"SEO: {report.get('seo_score')}/100",f"LCP: {lcp.get('display') or 'Unavailable'}",
-      f"TTFB: {ttfb.get('display') or 'Unavailable'}",
-      "The ZIP contains optimized asset copies and JSON-LD candidate. It has not been deployed.",
-      "Production changes require your authorized repository/hosting connection.",
-      "Ummehiba Enterprises | ummehiba290@gmail.com"]))
-    msg.add_attachment(p.read_bytes(),maintype="application",subtype="zip",filename="website-optimization-bundle.zip")
+    footer="\n".join(["Best regards,","Ummehiba Enterprises","71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom","This is an advertisement from Ummehiba Enterprises.","Reply STOP to opt out of future performance insights."])
+    body="\n".join(["Hello,","Your audit report and five-file Option B turnkey bundle are attached.",f"Website: {url}",f"Mobile performance: {report.get('performance_score')}/100",f"SEO: {report.get('seo_score')}/100",f"LCP: {lcp.get('display') or 'Unavailable'}",f"TTFB: {ttfb.get('display') or 'Unavailable'}","No account access or client credentials are required. Nothing has been installed or deployed.","",footer])
+    phone_re=re.compile(r"(?<![A-Za-z0-9])(?:\+?\d[\d(). \-]{8,}\d)(?![A-Za-z0-9])")
+    if phone_re.search(body) or re.search(r"(?:wa\.me|api\.whatsapp\.com)",body,re.I): raise ValueError("Contact-policy violation in delivery email.")
+    msg.set_content(body)
+    msg.add_attachment(p.read_bytes(),maintype="application",subtype="zip",filename="option-b-turnkey-bundle.zip")
     with smtplib.SMTP_SSL("smtp.gmail.com",465,timeout=30) as smtp:
         smtp.login(user,password); refused=smtp.send_message(msg)
         if refused: raise RuntimeError("SMTP recipient refused")
