@@ -306,8 +306,11 @@ def _process_ipn(payload, signature):
         )
         if str(invoice_snapshot.get("id", "")).strip() != invoice_id:
             raise ValueError("Provider invoice reference mismatch.")
+        invoice_payment_id = str(invoice_snapshot.get("payment_id", "")).strip()
+        if payment_id and (not invoice_payment_id or invoice_payment_id != payment_id):
+            raise ValueError("Provider invoice/payment reference mismatch.")
         if not payment_id:
-            payment_id = str(invoice_snapshot.get("payment_id", "")).strip()
+            payment_id = invoice_payment_id
             if not payment_id:
                 # An invoice can be created before an individual payment exists.
                 # Acknowledge without changing WAITING or triggering fulfillment.
@@ -323,7 +326,7 @@ def _process_ipn(payload, signature):
     if verified_payment_id != payment_id:
         raise ValueError("Provider payment reference mismatch.")
     verified_invoice_id = str(verified.get("invoice_id", "")).strip()
-    if invoice_id and verified_invoice_id and verified_invoice_id != invoice_id:
+    if invoice_id and verified_invoice_id != invoice_id:
         raise ValueError("Provider invoice/payment reference mismatch.")
     order_id = str(verified.get("order_id", "")).strip()
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", order_id):
@@ -333,8 +336,13 @@ def _process_ipn(payload, signature):
     if not isinstance(rows, list) or len(rows) != 1:
         raise ValueError("Order was not found.")
     order = rows[0]
-    if invoice_id and str(order.get("provider_invoice_id", "")).strip() != invoice_id:
+    stored_invoice_id = str(order.get("provider_invoice_id", "")).strip()
+    if not stored_invoice_id or verified_invoice_id != stored_invoice_id:
+        raise ValueError("Provider payment does not match the stored order invoice.")
+    if invoice_id and stored_invoice_id != invoice_id:
         raise ValueError("Invoice does not belong to the matched order.")
+    if invoice_snapshot and str(invoice_snapshot.get("order_id", "")).strip() and str(invoice_snapshot.get("order_id", "")).strip() != order_id:
+        raise ValueError("Provider invoice/order reference mismatch.")
     validation_order = {**order, "id": order["order_id"]}
     valid, reason = validate_finished_payment(validation_order, verified)
     if not valid:
