@@ -13,7 +13,7 @@ class FrontendContractTests(unittest.TestCase):
         cls.html = (Path(__file__).resolve().parents[1] / "index.html").read_text(encoding="utf-8")
 
     def test_page_has_prefilled_order_email_and_rate_limit_fallback_actions(self):
-        for marker in ('id="auditEmail"', "params.get('url')", "params.get('site')", "showFallbackOrderActions", "Choose $199 Core Fix", "Explore $499 Modernization"):
+        for marker in ('id="auditEmail"', "params.get('url')", "params.get('site')", "showFallbackOrderActions", "Diagnostic Report — $29 USDT", "Turnkey Speed Bundle — $99 USDT (Recommended)", "Enterprise Modernization Suite — $199 USDT", "scrollIntoView({ behavior: 'smooth', block: 'start' })"):
             with self.subTest(marker=marker):
                 self.assertIn(marker, self.html)
         self.assertIn("PageSpeed rate limit (HTTP 429)", self.html)
