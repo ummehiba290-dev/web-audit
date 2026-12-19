@@ -163,6 +163,9 @@ async function verifyTurnstile(token, remoteIp) {
     return consumeCheckoutRateLimit(remoteIp);
   }
   if (!result.success) throw Object.assign(new Error('Security verification failed. Please retry.'), { statusCode: 403 });
+  // Turnstile is an additional challenge, not a replacement for the durable
+  // per-IP request budget. Every successful checkout attempt consumes one slot.
+  return consumeCheckoutRateLimit(remoteIp);
 }
 
 async function supabaseRequest(method, table, payload, query = '') {
