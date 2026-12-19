@@ -8,6 +8,10 @@ from crypto_checkout import PAYMENT_CURRENCY, package_price
 class SaaSTierTests(unittest.TestCase):
     def test_public_tier_prices_are_fixed_and_locked_to_usdtbsc(self):
         self.assertEqual(PAYMENT_CURRENCY, "usdtbsc")
+        api_source = Path("api/create-order.mjs").read_text(encoding="utf-8")
+        self.assertIn("DIAGNOSTIC_REPORT: 29", api_source)
+        self.assertIn("TURNKEY_SPEED_BUNDLE: 99", api_source)
+        self.assertIn("ENTERPRISE_MODERNIZATION: 199", api_source)
         self.assertEqual(package_price("DIAGNOSTIC_REPORT"), Decimal("29.00"))
         self.assertEqual(package_price("TURNKEY_SPEED_BUNDLE"), Decimal("99.00"))
         self.assertEqual(package_price("ENTERPRISE_MODERNIZATION"), Decimal("199.00"))
@@ -23,6 +27,8 @@ class SaaSTierTests(unittest.TestCase):
         self.assertIn("$199", html)
         self.assertIn('rel="stylesheet" href="./styles.css"', html)
         self.assertIn("ZERO CREDENTIAL GUARANTEE", html)
+        self.assertIn("71-75 Shelton Street", html)
+        self.assertIn("London, WC2H 9JQ", html)
 
     def test_enterprise_blueprint_is_embedded_without_adding_a_sixth_file(self):
         worker = Path("fulfillment/worker.py").read_text(encoding="utf-8")
