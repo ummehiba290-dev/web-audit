@@ -163,6 +163,9 @@ async function verifyTurnstile(token, remoteIp) {
     return consumeCheckoutRateLimit(remoteIp);
   }
   if (!result.success) throw Object.assign(new Error('Security verification failed. Please retry.'), { statusCode: 403 });
+  // Turnstile is an additional challenge, not a replacement for the durable
+  // per-IP request budget. Every successful checkout attempt consumes one slot.
+  return consumeCheckoutRateLimit(remoteIp);
 }
 
 async function supabaseRequest(method, table, payload, query = '') {
@@ -230,21 +233,19 @@ export default async function handler(req, res) {
       if (!readiness.supabase_url) readiness.missing_variables.push('SUPABASE_URL');
       if (!readiness.supabase_service_role_key) readiness.missing_variables.push('SUPABASE_SERVICE_ROLE_KEY');
       if (!readiness.crypto_webhook_url) readiness.missing_variables.push('CRYPTO_WEBHOOK_URL (valid HTTPS URL)');
-      let supabaseRpc = false;
+      // Preflight must be read-only: never consume a rate-limit slot or create probe rows.
+      let supabaseReadOnly = false;
       if (readiness.supabase_url && readiness.supabase_service_role_key) {
-        const probeHash = createHash('sha256').update('auditos-preflight:').update(randomUUID()).digest('hex');
-        const result = await supabaseRequest('POST', 'rpc/consume_checkout_rate_limit', {
-          p_ip_hash: probeHash, p_limit: 20, p_window_seconds: 900,
-        });
-        supabaseRpc = result === true;
+        const result = await supabaseRequest('GET', 'client_orders', undefined, 'select=order_id&limit=1');
+        supabaseReadOnly = Array.isArray(result);
       }
       const requiredReady = coreCredentialsReady && readiness.crypto_webhook_url &&
         readiness.live_checkout_enabled && readiness.fulfillment_worker_ready;
       return reply(res, 200, {
-        success: packageValid && supabaseRpc && requiredReady,
+        success: packageValid && supabaseReadOnly && requiredReady,
         mode: 'SAFE_PREFLIGHT', chargeable: false, order_created: false, nowpayments_called: false,
         package: { code: packageCode, amount_usd: packageValid ? ALLOWED_PACKAGES[packageCode] : null, valid: packageValid },
-        supabase: { connectivity: supabaseRpc, consume_checkout_rate_limit: supabaseRpc },
+        supabase: { connectivity: supabaseReadOnly, read_only_probe: supabaseReadOnly },
         readiness,
       });
     }

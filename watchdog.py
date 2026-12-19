@@ -33,15 +33,31 @@ def _check_frontend():
         html = response.read(2_000_000).decode("utf-8", "replace")
         if response.status != 200:
             raise RuntimeError(f"frontend HTTP {response.status}")
-    if "id=\"auditForm\"" not in html or "id=\"checkoutForm\"" not in html:
-        raise RuntimeError("expected audit or checkout form missing from deployed HTML")
-    if "app.js" in html:
-        script_url = urllib.parse.urljoin(base, "app.js")
-        with _get(script_url) as script:
-            body = script.read(500_000)
-            if script.status != 200 or b"auditosGuarded" not in body:
-                raise RuntimeError("app.js unavailable or guard marker missing")
-    return "HTTP 200; audit and checkout forms present; scripts reachable"
+    required_markers = (
+        'id="auditForm"', 'id="checkout-form"', 'id="checkout-url"',
+        'id="checkout-email"', 'id="checkout-tier"',
+    )
+    missing = [marker for marker in required_markers if marker not in html]
+    if missing:
+        raise RuntimeError("active production frontend selectors missing: " + ", ".join(missing))
+    for tier in ("DIAGNOSTIC_REPORT", "TURNKEY_SPEED_BUNDLE", "ENTERPRISE_MODERNIZATION"):
+        if tier not in html:
+            raise RuntimeError("active production tier missing: " + tier)
+    for price in ("$29", "$99", "$199"):
+        if price not in html:
+            raise RuntimeError("active production price missing: " + price)
+    for asset in ("app.js", "checkout-submit-bridge.js"):
+        if asset in html:
+            script_url = urllib.parse.urljoin(base, asset)
+            with _get(script_url) as script:
+                body = script.read(500_000)
+                if script.status != 200 or not body:
+                    raise RuntimeError(asset + " unavailable or empty")
+                if asset == "app.js" and b"auditosGuarded" not in body:
+                    raise RuntimeError("app.js guard marker missing")
+                if asset == "checkout-submit-bridge.js" and b"checkout-form" not in body:
+                    raise RuntimeError("checkout bridge selector marker missing")
+    return "HTTP 200; audit form, active checkout selectors, all 3 tiers/prices and scripts present"
 
 
 def _check_checkout():
@@ -70,7 +86,7 @@ def _check_checkout():
         failures.append(f"OPTIONS CORS invalid (HTTP {options_status}, origin={allow_origin or 'missing'})")
 
     results = []
-    for package, expected_amount in (("199", 199), ("499", 499)):
+    for package, expected_amount in (("DIAGNOSTIC_REPORT", 29), ("TURNKEY_SPEED_BUNDLE", 99), ("ENTERPRISE_MODERNIZATION", 199)):
         payload = json.dumps({"action": "preflight", "package": package}).encode("utf-8")
         post = urllib.request.Request(endpoint, data=payload, headers={
             "Origin": origin, "Content-Type": "application/json", "Accept": "application/json",
