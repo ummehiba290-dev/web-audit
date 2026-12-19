@@ -117,7 +117,7 @@ class TestCryptoCheckout(unittest.TestCase):
     def test_finished_signed_ipn_marks_paid_through_canonical_rpc(self):
         order_id = "123e4567-e89b-12d3-a456-426614174000"
         verified = {
-            "payment_id": "12345",
+            "payment_id": "12345", "invoice_id": "987654321",
             "payment_status": "finished",
             "order_id": order_id,
             "pay_currency": "usdtbsc",
@@ -135,7 +135,7 @@ class TestCryptoCheckout(unittest.TestCase):
                 return [{
                     "order_id": order_id, "amount_usd": "199.00",
                     "package_type": "CORE_AUDIT_FIX", "pay_currency": "usdtbsc",
-                    "payment_status": "WAITING", "provider_payment_id": None,
+                    "payment_status": "WAITING", "provider_payment_id": None, "provider_invoice_id": "987654321",
                 }]
             if resource == "rpc/mark_client_order_paid":
                 return {"ok": True, "already_processed": False, "order_id": order_id}
@@ -325,7 +325,7 @@ class TestCryptoCheckout(unittest.TestCase):
     def test_confirmed_ipn_is_not_marked_paid_until_provider_status_is_finished(self):
         order_id = "123e4567-e89b-12d3-a456-426614174000"
         verified = {
-            "payment_id": "12345", "payment_status": "confirmed",
+            "payment_id": "12345", "invoice_id": "987654321", "payment_status": "confirmed",
             "order_id": order_id, "pay_currency": "usdtbsc",
             "price_currency": "usd", "price_amount": "199.00",
             "pay_amount": "199.00", "actually_paid": "199.00",
@@ -339,7 +339,7 @@ class TestCryptoCheckout(unittest.TestCase):
                 return [{
                     "order_id": order_id, "amount_usd": "199.00",
                     "package_type": "CORE_AUDIT_FIX", "pay_currency": "usdtbsc",
-                    "payment_status": "WAITING", "provider_payment_id": None,
+                    "payment_status": "WAITING", "provider_payment_id": None, "provider_invoice_id": "987654321",
                 }]
             raise AssertionError("Confirmed payment must not invoke a paid RPC")
 
@@ -432,13 +432,13 @@ class TestCryptoCheckout(unittest.TestCase):
 
     def test_invalid_evm_txid_is_rejected_before_paid_transition(self):
         order_id = "123e4567-e89b-12d3-a456-426614174000"
-        verified = {"payment_id":"12345","payment_status":"finished","order_id":order_id,
+        verified = {"payment_id":"12345","invoice_id":"987654321","payment_status":"finished","order_id":order_id,
                     "pay_currency":"usdtbsc","price_currency":"usd","price_amount":"199.00",
                     "pay_amount":"199.00","actually_paid":"199.00","payin_hash":"not-an-evm-hash"}
         def fake_supabase(method, resource, payload=None, query=""):
             if method == "GET":
                 return [{"order_id":order_id,"amount_usd":"199.00","package_type":"CORE_AUDIT_FIX",
-                         "pay_currency":"usdtbsc","payment_status":"WAITING","provider_payment_id":None}]
+                         "pay_currency":"usdtbsc","payment_status":"WAITING","provider_payment_id":None,"provider_invoice_id":"987654321"}]
             raise AssertionError("Paid RPC must not run for an invalid TxID")
         with patch.dict("os.environ", {"NOWPAYMENTS_IPN_SECRET":"test-secret","NOWPAYMENTS_API_KEY":"test-api-key"}), \
              patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
@@ -451,13 +451,13 @@ class TestCryptoCheckout(unittest.TestCase):
 
     def test_duplicate_ipn_returns_already_processed_without_second_alert(self):
         order_id = "123e4567-e89b-12d3-a456-426614174000"
-        verified = {"payment_id":"12345","payment_status":"finished","order_id":order_id,
+        verified = {"payment_id":"12345","invoice_id":"987654321","payment_status":"finished","order_id":order_id,
                     "pay_currency":"usdtbsc","price_currency":"usd","price_amount":"199.00",
                     "pay_amount":"199.00","actually_paid":"199.00","payin_hash":"0x"+"d"*64}
         def fake_supabase(method, resource, payload=None, query=""):
             if method == "GET":
                 return [{"order_id":order_id,"amount_usd":"199.00","package_type":"CORE_AUDIT_FIX",
-                         "pay_currency":"usdtbsc","payment_status":"PAID","provider_payment_id":"12345"}]
+                         "pay_currency":"usdtbsc","payment_status":"PAID","provider_payment_id":"12345","provider_invoice_id":"987654321"}]
             if resource == "rpc/mark_client_order_paid":
                 return {"ok":True,"already_processed":True,"order_id":order_id}
             raise AssertionError("Unexpected Supabase request")
