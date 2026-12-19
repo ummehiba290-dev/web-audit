@@ -446,13 +446,13 @@ test('safe preflight reports disabled production gates without creating an invoi
 test('safe preflight validates $199/$499 packages and never creates orders or invoices', async () => {
   const oldFetch = global.fetch; const oldEnv = { ...process.env }; const calls = [];
   Object.assign(process.env, { SUPABASE_URL: 'https://project.supabase.co/rest/v1/', SUPABASE_SERVICE_ROLE_KEY: 'test-service-role', NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn', CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook', ENABLE_LIVE_CHECKOUT: 'true', FULFILLMENT_WORKER_READY: 'true' });
-  global.fetch = async (url, options={}) => { calls.push({url:String(url),options}); return {ok:true,status:200,async text(){return 'true';}}; };
+  global.fetch = async (url, options={}) => { calls.push({url:String(url),options}); return {ok:true,status:200,async text(){return '[]';}}; };
   try {
     for (const [pkg,amount] of [['199',199],['499',499]]) {
       const res=response(); await handler({method:'POST',headers:{origin:'https://ummehiba290-dev.github.io'},body:{action:'preflight',package:pkg}},res);
       assert.equal(res.statusCode,200); assert.equal(res.payload.package.valid,true); assert.equal(res.payload.package.amount_usd,amount);
       assert.equal(res.payload.chargeable,false); assert.equal(res.payload.order_created,false); assert.equal(res.payload.nowpayments_called,false);
-      assert.equal(res.payload.supabase.consume_checkout_rate_limit,true);
+      assert.equal(res.payload.supabase.read_only_probe,true);
     }
     assert.equal(calls.length,2);
     assert.ok(calls.every(x=>x.url==='https://project.supabase.co/rest/v1/rpc/consume_checkout_rate_limit'));
