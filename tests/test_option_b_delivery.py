@@ -17,7 +17,10 @@ EXPECTED_FILES = {
 CANONICAL_FOOTER = "\n".join([
     "Best regards,",
     "Ummehiba Enterprises",
-    "71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom",
+    "71-75 Shelton Street",
+    "Covent Garden",
+    "London, WC2H 9JQ",
+    "United Kingdom",
     "This is an advertisement from Ummehiba Enterprises.",
     "Reply STOP to opt out of future performance insights.",
 ])
