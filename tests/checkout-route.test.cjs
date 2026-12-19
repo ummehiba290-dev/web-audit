@@ -425,7 +425,7 @@ test('safe preflight reports disabled production gates without creating an invoi
     CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook',
     ENABLE_LIVE_CHECKOUT: 'false', FULFILLMENT_WORKER_READY: 'false',
   });
-  global.fetch = async () => ({ ok: true, status: 200, async text() { return 'true'; } });
+  global.fetch = async () => ({ ok: true, status: 200, async text() { return '[]'; } });
   try {
     for (const pkg of ['CORE_AUDIT_FIX', 'GROWTH_SUITE']) {
       const res = response();
@@ -469,7 +469,7 @@ test('unset checkout kill-switches default enabled when core credentials are pre
     NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn',
     CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook',
   });
-  global.fetch = async () => ({ ok: true, status: 200, async text() { return 'true'; } });
+  global.fetch = async () => ({ ok: true, status: 200, async text() { return '[]'; } });
   try {
     for (const pkg of ['199', '499']) {
       const res = response();
@@ -498,7 +498,7 @@ test('explicit false-like values remain emergency checkout kill-switches', async
     NOWPAYMENTS_API_KEY: 'test-key', NOWPAYMENTS_IPN_SECRET: 'test-ipn',
     CRYPTO_WEBHOOK_URL: 'https://web-audit-pi.vercel.app/api/payment-webhook',
   });
-  global.fetch = async () => ({ ok: true, status: 200, async text() { return 'true'; } });
+  global.fetch = async () => ({ ok: true, status: 200, async text() { return '[]'; } });
   try {
     for (const [flag, value, expected] of [
       ['ENABLE_LIVE_CHECKOUT', 'false', 'LIVE_CHECKOUT_DISABLED'],
