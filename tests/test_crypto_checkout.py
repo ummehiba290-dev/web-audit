@@ -201,6 +201,51 @@ class TestCryptoCheckout(unittest.TestCase):
         self.assertTrue(any("/v1/payment/" + payment_id in url for url in calls))
         alert.assert_called_once()
 
+    def test_invoice_and_payment_ids_must_match_provider_invoice_snapshot(self):
+        invoice_id = "987654321"
+        with patch.dict("os.environ", {
+            "NOWPAYMENTS_IPN_SECRET": "invoice-test-secret",
+            "NOWPAYMENTS_API_KEY": "test-nowpayments-key",
+        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
+             patch("api.crypto_checkout._request_json", return_value={"id": invoice_id, "payment_id": "99999"}), \
+             patch("api.crypto_checkout._supabase") as supabase, \
+             patch("api.crypto_checkout._send_verified_payment_alert") as alert:
+            with self.assertRaisesRegex(ValueError, "invoice/payment reference mismatch"):
+                _process_ipn({"invoice_id": invoice_id, "payment_id": "12345"}, "valid-signature")
+        supabase.assert_not_called()
+        alert.assert_not_called()
+
+    def test_payment_must_match_stored_provider_invoice_id(self):
+        order_id = "123e4567-e89b-12d3-a456-426614174000"
+        payment_id = "12345"
+        invoice_id = "987654321"
+        verified = {
+            "payment_id": payment_id, "invoice_id": "111111111",
+            "payment_status": "finished", "order_id": order_id,
+            "pay_currency": "usdtbsc", "price_currency": "usd",
+            "price_amount": "99.00", "pay_amount": "99.00",
+            "actually_paid": "99.00", "payin_hash": "0x" + "d" * 64,
+        }
+        def fake_supabase(method, resource, payload=None, query=""):
+            if method == "GET":
+                return [{
+                    "order_id": order_id, "amount_usd": "99.00",
+                    "package_type": "TURNKEY_SPEED_BUNDLE", "pay_currency": "usdtbsc",
+                    "payment_status": "WAITING", "provider_payment_id": None,
+                    "provider_invoice_id": invoice_id,
+                }]
+            raise AssertionError("Paid transition must not run for invoice mismatch")
+        with patch.dict("os.environ", {
+            "NOWPAYMENTS_IPN_SECRET": "invoice-test-secret",
+            "NOWPAYMENTS_API_KEY": "test-nowpayments-key",
+        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
+             patch("api.crypto_checkout._request_json", return_value=verified), \
+             patch("api.crypto_checkout._supabase", side_effect=fake_supabase), \
+             patch("api.crypto_checkout._send_verified_payment_alert") as alert:
+            with self.assertRaisesRegex(ValueError, "stored order invoice"):
+                _process_ipn({"payment_id": payment_id}, "valid-signature")
+        alert.assert_not_called()
+
     def test_invoice_id_without_resolved_payment_stays_pending(self):
         invoice_id = "987654321"
         with patch.dict("os.environ", {
