@@ -272,13 +272,17 @@ def _send_verified_payment_alert(order_id, payment_id, tx_id, amount, package):
         return False
 
 
+class InvalidIPNSignature(Exception):
+    """An IPN signature was present but did not authenticate the canonical payload."""
+
+
 def _process_ipn(payload, signature):
-    secret = (os.getenv("NOWPAYMENTS_IPN_KEY", "").strip() or
-              os.getenv("NOWPAYMENTS_IPN_SECRET", "").strip())
+    secret = (os.getenv("NOWPAYMENTS_IPN_SECRET", "").strip() or
+              os.getenv("NOWPAYMENTS_IPN_KEY", "").strip())
     if not secret:
         raise RuntimeError("NOWPayments IPN verification is not configured.")
     if not verify_ipn_signature(payload, signature, secret):
-        raise PermissionError("Invalid payment notification signature.")
+        raise InvalidIPNSignature("Invalid payment notification signature.")
     payment_id = str(payload.get("payment_id", "")).strip()
     if not payment_id.isdigit():
         raise ValueError("Invalid payment reference.")
@@ -346,6 +350,8 @@ class handler(BaseHTTPRequestHandler):
                 return
             result = _process_ipn(payload, self.headers.get("x-nowpayments-sig", ""))
             _json_response(self, 200, result)
+        except InvalidIPNSignature as exc:
+            _json_response(self, 401, {"ok": False, "status": "UNAUTHORIZED", "error": str(exc)})
         except PermissionError as exc:
             _json_response(self, 403, {"ok": False, "status": "FORBIDDEN", "error": str(exc)})
         except (ValueError, json.JSONDecodeError) as exc:
