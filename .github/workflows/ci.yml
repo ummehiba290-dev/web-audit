@@ -21,7 +21,7 @@ jobs:
       - name: Install dependencies
         run: python -m pip install -r requirements.txt
       - name: Test Vercel Node.js checkout route
-        run: node --test tests/checkout-route.test.cjs tests/pagespeed-proxy.test.cjs tests/checkout-modal.test.cjs
+        run: node --test tests/checkout-route.test.cjs tests/pagespeed-proxy.test.cjs tests/checkout-modal.test.cjs tests/checkout-form.test.cjs
       - name: Compile Python
         run: python -m compileall -q .
       - name: Validate inline browser JavaScript
