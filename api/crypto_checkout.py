@@ -358,12 +358,15 @@ def _process_ipn(payload, signature):
         "p_payment_id": payment_id,
         "p_txid": tx_id[:200],
     })
+    # The RPC response is the proof that the atomic PAID + queue transition committed.
+    # Fail closed on an unexpected response; never infer a first transition from null/empty data.
+    if not isinstance(paid_result, dict) or paid_result.get("ok") is not True or not isinstance(paid_result.get("already_processed"), bool):
+        raise RuntimeError("Paid transition returned an invalid database result.")
+    if paid_result["already_processed"]:
+        return {"ok": True, "status": "already_processed", "order_id": order_id}
     # Only the first committed PAID transition can emit a red alert.
-    already_processed = bool(isinstance(paid_result, dict) and paid_result.get("already_processed") is True)
-    if not already_processed:
-        _send_verified_payment_alert(order_id, payment_id, tx_id, order["amount_usd"], order["package_type"])
-        return {"ok": True, "status": "PAID_VERIFIED", "order_id": order_id}
-    return {"ok": True, "status": "already_processed", "order_id": order_id}
+    _send_verified_payment_alert(order_id, payment_id, tx_id, order["amount_usd"], order["package_type"])
+    return {"ok": True, "status": "PAID_VERIFIED", "order_id": order_id}
 
 
 class handler(BaseHTTPRequestHandler):
