@@ -71,9 +71,9 @@ class OptionBTurnkeyTests(unittest.TestCase):
                 str(path),
             )
             message = smtp.send_message.call_args.args[0]
-            self.assertTrue(message.get_content().rstrip().endswith(CANONICAL_FOOTER))
-            self.assertFalse(PHONE_RE.search(message.get_content()))
-            self.assertNotRegex(message.get_content(), r"(?:wa\.me|api\.whatsapp\.com)")
+            self.assertTrue(message.get_body(preferencelist=('plain',)).get_content().rstrip().endswith(CANONICAL_FOOTER))
+            self.assertFalse(PHONE_RE.search(message.get_body(preferencelist=('plain',)).get_content()))
+            self.assertNotRegex(message.get_body(preferencelist=('plain',)).get_content(), r"(?:wa\.me|api\.whatsapp\.com)")
 
     def test_zero_credential_requirement_in_option_b(self):
         from pathlib import Path
