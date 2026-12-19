@@ -34,9 +34,12 @@ class FrontendContractTests(unittest.TestCase):
         self.assertEqual(schema.get("url"), "https://ummehiba290-dev.github.io/web-audit/")
 
     def test_fixed_price_buttons_open_the_matching_checkout_packages(self):
-        self.assertIn("openOrderModal('Speed, SEO & Core Vitals Fix ($199)')", self.html)
-        self.assertIn("openOrderModal('Growth & AI Suite ($499)')", self.html)
-        self.assertIn("currentSelectedPackage.includes('$499') ? 'GROWTH_SUITE'", self.html)
+        self.assertIn('data-package="DIAGNOSTIC_REPORT"', self.html)
+        self.assertIn('data-package="TURNKEY_SPEED_BUNDLE"', self.html)
+        self.assertIn('data-package="ENTERPRISE_MODERNIZATION"', self.html)
+        self.assertIn("const SAAS_TIERS = Object.freeze", self.html)
+        self.assertIn("currentSelectedPackage = 'TURNKEY_SPEED_BUNDLE'", self.html)
+        self.assertIn("selectedPackageCode", self.html)
         self.assertIn("window.UMMEHIBA_CHECKOUT_API", self.html)
         self.assertIn("action: 'create', package: packageCode", self.html)
 
