@@ -122,7 +122,7 @@ class WatchdogTests(unittest.TestCase):
         with patch.dict("os.environ", {
             "AUDITOS_CHECKOUT_API": "https://web-audit-pi.vercel.app/api/create-order",
             "AUDITOS_SITE_ORIGIN": "https://ummehiba290-dev.github.io",
-        }), self.assertRaisesRegex(RuntimeError, "POST package=199 preflight invalid"):
+        }), self.assertRaisesRegex(RuntimeError, "POST package=DIAGNOSTIC_REPORT preflight invalid"):
             watchdog._check_checkout()
 
 
@@ -145,10 +145,13 @@ class WatchdogTests(unittest.TestCase):
             Response(headers={"Access-Control-Allow-Origin": "*",
                               "Access-Control-Allow-Methods": "POST, OPTIONS"}),
             Response(json.dumps({"success": True, "chargeable": False, "order_created": False,
-                "nowpayments_called": False, "package": {"valid": True, "amount_usd": 199}})
+                "nowpayments_called": False, "package": {"valid": True, "amount_usd": 29}})
                 .encode(), {"Access-Control-Allow-Origin": "https://ummehiba290-dev.github.io"}),
             Response(json.dumps({"success": True, "chargeable": False, "order_created": False,
-                "nowpayments_called": False, "package": {"valid": True, "amount_usd": 499}})
+                "nowpayments_called": False, "package": {"valid": True, "amount_usd": 99}})
+                .encode(), {"Access-Control-Allow-Origin": "https://ummehiba290-dev.github.io"}),
+            Response(json.dumps({"success": True, "chargeable": False, "order_created": False,
+                "nowpayments_called": False, "package": {"valid": True, "amount_usd": 199}})
                 .encode(), {"Access-Control-Allow-Origin": "https://ummehiba290-dev.github.io"}),
         ]
         output = StringIO()
@@ -157,7 +160,7 @@ class WatchdogTests(unittest.TestCase):
             "AUDITOS_SITE_ORIGIN": "https://ummehiba290-dev.github.io",
         }), redirect_stdout(output), self.assertRaisesRegex(RuntimeError, "OPTIONS CORS invalid"):
             watchdog._check_checkout()
-        self.assertEqual(mocked.call_count, 3)
+        self.assertEqual(mocked.call_count, 4)
         self.assertIn("POST package=DIAGNOSTIC_REPORT HTTP 200", output.getvalue())
         self.assertIn("POST package=TURNKEY_SPEED_BUNDLE HTTP 200", output.getvalue())
         self.assertIn("POST package=ENTERPRISE_MODERNIZATION HTTP 200", output.getvalue())
