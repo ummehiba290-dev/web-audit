@@ -57,14 +57,14 @@ class RealFulfillmentTests(unittest.TestCase):
                 self.assertEqual(
                     set(z.namelist()),
                     {
-                        "audit_report.json",
-                        "audit_summary.html",
-                        "optimized_styles.css",
-                        "schema_structured_data.json",
-                        "implementation_guide.txt",
+                        "audit-report.html",
+                        "critical-speed.css",
+                        "defer-loader.js",
+                        "image-optimization-guide.md",
+                        "README.txt",
                     },
                 )
-                self.assertIn(".a{color:red;}", z.read("optimized_styles.css").decode())
-                self.assertIn('"@type": "WebSite"', z.read("schema_structured_data.json").decode())
-                self.assertNotIn("javascript", " ".join(z.namelist()).lower())
+                self.assertIn(".a{color:red;}", z.read("critical-speed.css").decode())
+                self.assertIn("Interactive website audit report", z.read("audit-report.html").decode())
+                self.assertIn("defer-loader.js", z.namelist())
 if __name__=="__main__": unittest.main()
