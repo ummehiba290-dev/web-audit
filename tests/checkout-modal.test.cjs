@@ -18,16 +18,16 @@ function element(id) {
   };
 }
 function harness() {
-  const nodes = Object.fromEntries(['checkout-modal','checkout-tier','selectedPackageTitle','checkout-price-display','checkout-url','checkout-email','domainInput','auditEmail','customAmount','customAmountWrap','checkoutStatus','loadingBox','auditFallbackMessage'].map(id => [id, element(id)]));
+  const ids = ['checkout-modal','checkout-tier','selectedPackageTitle','checkout-price-display','checkout-url','checkout-email','domainInput','auditEmail','customAmount','customAmountWrap','checkoutStatus','loadingBox','auditFallbackMessage'];
+  const nodes = Object.fromEntries(ids.map(id => [id, element(id)]));
   const listeners = {};
   const doc = {
     __auditosCheckoutDelegationInstalled: false,
     getElementById: id => nodes[id] || null,
     addEventListener: (type, fn) => { listeners[type] = fn; }
   };
-  const win = {};
-  install(doc, win);
-  return { nodes, listeners, win };
+  install(doc, {});
+  return { nodes, listeners };
 }
 function click(h, code) {
   const trigger = { dataset: { package: code }, getAttribute: key => key === 'data-package' ? code : null, closest: selector => selector.includes('saas-select') || selector.includes('data-package') ? trigger : null };
@@ -39,24 +39,27 @@ function click(h, code) {
 test('Diagnostic button click opens $29 modal with diagnostic code', () => {
   const h = harness(); click(h, 'DIAGNOSTIC_REPORT');
   assert.equal(h.nodes['checkout-tier'].value, 'DIAGNOSTIC_REPORT');
-  assert.match(h.nodes.selectedPackageTitle.textContent, /\$29 USDT/);
+  assert.match(h.nodes.selectedPackageTitle.textContent, /Diagnostic/);
+  assert.equal(h.nodes['checkout-price-display'].textContent, '$29 USDT');
   assert.equal(h.nodes['checkout-modal'].classList.contains('hidden'), false);
 });
 test('Turnkey button click opens $99 modal with turnkey code', () => {
   const h = harness(); click(h, 'TURNKEY_SPEED_BUNDLE');
-  assert.equal(h.nodes.selectedPackageCode.value, 'TURNKEY_SPEED_BUNDLE');
-  assert.match(h.nodes.selectedPackageTitle.textContent, /\$99 USDT/);
+  assert.equal(h.nodes['checkout-tier'].value, 'TURNKEY_SPEED_BUNDLE');
+  assert.match(h.nodes.selectedPackageTitle.textContent, /Turnkey/);
+  assert.equal(h.nodes['checkout-price-display'].textContent, '$99 USDT');
   assert.equal(h.nodes['checkout-modal'].classList.contains('active'), true);
 });
 test('Enterprise button click opens $199 modal with enterprise code', () => {
   const h = harness(); click(h, 'ENTERPRISE_MODERNIZATION');
-  assert.equal(h.nodes.selectedPackageCode.value, 'ENTERPRISE_MODERNIZATION');
-  assert.match(h.nodes.selectedPackageTitle.textContent, /\$199 USDT/);
+  assert.equal(h.nodes['checkout-tier'].value, 'ENTERPRISE_MODERNIZATION');
+  assert.match(h.nodes.selectedPackageTitle.textContent, /Enterprise/);
+  assert.equal(h.nodes['checkout-price-display'].textContent, '$199 USDT');
 });
 test('modal contract keeps BEP20 badge, no phone/WhatsApp, and four-line UK address', () => {
   const fs = require('node:fs');
   const html = fs.readFileSync(require('node:path').join(__dirname, '..', 'index.html'), 'utf8');
-  const modal = html.slice(html.indexOf('id="checkout-modal"'), html.indexOf('</div>\n\n  <footer'));
+  const modal = html.slice(html.indexOf('id="checkout-modal"'), html.indexOf('<footer'));
   assert.match(modal, /USDT on BNB Smart Chain \(BEP20\)/);
   assert.doesNotMatch(modal, /wa\.me|api\.whatsapp|whatsapp|\+?\d[\d ()-]{8,}/i);
   assert.match(html, /71-75 Shelton Street<br>Covent Garden<br>London, WC2H 9JQ<br>United Kingdom/);
