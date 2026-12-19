@@ -180,9 +180,9 @@
 
 
   <div id="bundlePreviewModal" class="fixed inset-0 bg-black/85 hidden items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-labelledby="bundlePreviewTitle"><div class="glass max-w-2xl w-full rounded-2xl p-7 border border-cyan-500/40 relative max-h-[85vh] overflow-y-auto"><button type="button" id="closeBundlePreview" class="absolute top-4 right-4 text-slate-400 hover:text-white text-2xl" aria-label="Close preview">&times;</button><span class="text-xs font-bold text-cyan-300 uppercase tracking-widest">Sample delivery contents</span><h3 id="bundlePreviewTitle" class="text-2xl font-extrabold text-white mt-2 mb-2">Your 5-File Turnkey Bundle</h3><p class="text-sm text-slate-400 mb-6">A non-executable ZIP containing review-ready files and implementation guidance. Final contents are tailored to the agreed scope and verified audit findings.</p><ol class="space-y-3"><li class="rounded-xl bg-slate-900/80 border border-slate-700 p-4"><strong class="text-emerald-300">1. audit-summary.html</strong><p class="text-sm text-slate-300 mt-1">PageSpeed and Core Web Vitals scorecard with measured findings and prioritized recommendations.</p></li><li class="rounded-xl bg-slate-900/80 border border-slate-700 p-4"><strong class="text-emerald-300">2. optimized-styles.min.css</strong><p class="text-sm text-slate-300 mt-1">Extracted and minified production CSS changes, prepared for review before deployment.</p></li><li class="rounded-xl bg-slate-900/80 border border-slate-700 p-4"><strong class="text-emerald-300">3. schema-markup.json</strong><p class="text-sm text-slate-300 mt-1">Ready-to-paste Google Rich Snippet JSON-LD where supported by verified site content.</p></li><li class="rounded-xl bg-slate-900/80 border border-slate-700 p-4"><strong class="text-emerald-300">4. IMPLEMENTATION_GUIDE.md</strong><p class="text-sm text-slate-300 mt-1">Step-by-step copy-paste instructions, file locations, and safe rollback notes.</p></li><li class="rounded-xl bg-slate-900/80 border border-slate-700 p-4"><strong class="text-emerald-300">5. verification-checklist.txt</strong><p class="text-sm text-slate-300 mt-1">Post-deployment speed, SEO, and functional verification checklist.</p></li></ol><p class="text-xs text-slate-500 mt-5">Fulfillment starts only after payment is independently verified. Delivery timing depends on agreed scope and validation queue. The ZIP contains no executable installer or hidden scripts.</p><button type="button" id="bundlePreviewDone" class="mt-6 w-full py-3 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-extrabold">Close Preview</button></div></div>
-  <div id="orderModal" class="fixed inset-0 bg-black/80 hidden items-center justify-center z-50 p-4">
+  <div id="checkout-modal" class="modal-backdrop fixed inset-0 bg-black/90 hidden items-center justify-center z-[100] p-4" role="dialog" aria-modal="true" aria-labelledby="selectedPackageTitle">
     <div class="glass max-w-md w-full rounded-2xl p-8 border border-slate-700 relative">
-      <button onclick="closeOrderModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white text-xl">&times;</button>
+      <button type="button" data-checkout-close class="absolute top-4 right-4 text-slate-400 hover:text-white text-2xl" aria-label="Close checkout">&times;</button>
       <span class="text-xs font-bold text-emerald-400 uppercase">Instant Project Onboarding</span>
       <h3 id="selectedPackageTitle" class="text-xl font-extrabold text-white mt-1 mb-4">Turnkey Speed Bundle — $99 USDT</h3>
       <form id="checkoutForm" class="space-y-4">
@@ -492,14 +492,14 @@
       const auditEmail = document.getElementById('auditEmail');
       if (auditTarget && checkoutTarget && !checkoutTarget.value) checkoutTarget.value = auditTarget;
       if (auditEmail && auditEmail.value && emailTarget && !emailTarget.value) emailTarget.value = auditEmail.value;
-      document.getElementById('orderModal').classList.remove('hidden');
-      document.getElementById('orderModal').classList.add('flex');
+      document.getElementById('checkout-modal').classList.remove('hidden');
+      document.getElementById('checkout-modal').classList.add('flex');
     }
     document.querySelectorAll('[data-package]').forEach(card => card.addEventListener('click', () => openOrderModal(card.dataset.package)));
 
     function closeOrderModal() {
-      document.getElementById('orderModal').classList.add('hidden');
-      document.getElementById('orderModal').classList.remove('flex');
+      document.getElementById('checkout-modal').classList.add('hidden');
+      document.getElementById('checkout-modal').classList.remove('flex');
     }
 
     // Configure these public values after deploying the API and registering Turnstile.
@@ -714,5 +714,6 @@
       return window.runWebsiteAudit(input ? input.value : '');
     };
   </script>
+  <script src="./checkout-modal.js"></script>
 </body>
 </html>
