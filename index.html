@@ -408,7 +408,7 @@
         document.getElementById('scoreSeo').textContent = 'N/A';
         document.getElementById('scoreAi').textContent = 'N/A';
         document.getElementById('scoreLoss').textContent = 'Not measured';
-        document.getElementById('modalDomain').value = url;
+        safeSetValue('checkout-url', url);
         fallbackMessage.textContent = (rateLimited
           ? 'PageSpeed rate limit (HTTP 429). Lightweight fallback results: '
           : 'PageSpeed measurement unavailable. Lightweight fallback results: ') +
@@ -479,7 +479,7 @@
         return;
       }
       domainInput.value = validatedUrl;
-      document.getElementById('modalDomain').value = validatedUrl;
+      safeSetValue('checkout-url', validatedUrl);
       runWebsiteAudit(validatedUrl);
     });
 
@@ -590,7 +590,7 @@
       }
       const loading = document.getElementById('loadingBox');
       if (loading) loading.classList.add('hidden');
-      const form = document.getElementById('checkoutForm');
+      const form = document.getElementById('checkout-form');
       const button = form && form.querySelector('button[type="submit"]');
       if (button) {
         button.disabled = false;
@@ -649,7 +649,7 @@
       }
     }
 
-    ['auditForm', 'checkoutForm'].forEach((id) => {
+    ['auditForm', 'checkout-form'].forEach((id) => {
       const form = document.getElementById(id);
       if (!form || form.dataset.auditosGuardInstalled) return;
       form.dataset.auditosGuardInstalled = 'true';
@@ -681,8 +681,8 @@
         : (amount >= 199 || label.includes('enterprise') || label.includes('modernization')
           ? 'ENTERPRISE_MODERNIZATION' : 'TURNKEY_SPEED_BUNDLE');
       window.openOrderModal(pkg);
-      const domain = document.getElementById('modalDomain');
-      if (domain && !domain.value) domain.value = document.getElementById('domainInput')?.value || '';
+      const domain = document.getElementById('checkout-url');
+      if (domain && !domain.value) safeSetValue('checkout-url', document.getElementById('domainInput')?.value || '');
     };
     window.closeCheckoutModal = function() { window.closeOrderModal(); };
     window.runFreeAudit = function() {
