@@ -82,6 +82,7 @@ test('synthetic $499 checkout creates pending Supabase order and returns hosted 
     calls.push({ url: String(url), options });
     let payload = {};
     if (String(url).includes('/siteverify')) payload = { success: true };
+    else if (String(url).includes('/rpc/consume_checkout_rate_limit')) payload = true;
     else if (String(url).includes('/v1/invoice')) payload = { id: 'invoice-123', invoice_url: 'https://nowpayments.io/payment/?iid=invoice-123' };
     else payload = [];
     return { ok: true, status: 200, async text() { return JSON.stringify(payload); } };
@@ -282,6 +283,7 @@ test('synthetic $199 checkout creates pending Supabase order and returns hosted 
   global.fetch = async (url, options = {}) => {
     calls.push({ url: String(url), options });
     const payload = String(url).includes('/siteverify') ? { success: true } :
+      String(url).includes('/rpc/consume_checkout_rate_limit') ? true :
       String(url).includes('/v1/invoice') ? {
         id: 'invoice-199', invoice_url: 'https://nowpayments.io/payment/?iid=invoice-199'
       } : [];
@@ -320,6 +322,7 @@ test('upstream Supabase error is returned as structured JSON instead of an unhan
   });
   global.fetch = async (url) => {
     if (String(url).includes('/siteverify')) return { ok: true, status: 200, async text() { return '{"success":true}'; } };
+    if (String(url).includes('/rpc/consume_checkout_rate_limit')) return { ok: true, status: 200, async text() { return 'true'; } };
     return { ok: false, status: 400, async text() { return '{"code":"PGRST204","message":"Column not found"}'; } };
   };
   try {
@@ -355,6 +358,7 @@ test('NOWPayments upstream failure is returned with provider status and response
   global.fetch = async (url, options = {}) => {
     calls.push({ url: String(url), options });
     if (String(url).includes('/siteverify')) return { ok: true, status: 200, async text() { return '{"success":true}'; } };
+    if (String(url).includes('/rpc/consume_checkout_rate_limit')) return { ok: true, status: 200, async text() { return 'true'; } };
     if (String(url) === 'https://api.nowpayments.io/v1/invoice') {
       return { ok: false, status: 422, async text() { return '{"code":"INVALID_CURRENCY","message":"Currency is not available"}'; } };
     }
