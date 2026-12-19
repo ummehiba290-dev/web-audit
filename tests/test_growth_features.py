@@ -21,7 +21,7 @@ class GrowthFeatureTests(unittest.TestCase):
         html = Path("index.html").read_text(encoding="utf-8")
         self.assertIn("params.get('url') || params.get('site')", html)
         self.assertIn("const validatedUrl = cleanDomainName(siteParam)", html)
-        self.assertIn("document.getElementById('modalDomain').value = validatedUrl", html)
+        self.assertIn("safeSetValue('checkout-url', validatedUrl)", html)
         self.assertIn("runWebsiteAudit(validatedUrl)", html)
         for filename in ("audit-summary.html", "optimized-styles.min.css", "schema-markup.json", "IMPLEMENTATION_GUIDE.md", "verification-checklist.txt"):
             self.assertIn(filename, html)
