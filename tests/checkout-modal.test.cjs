@@ -18,7 +18,7 @@ function element(id) {
   };
 }
 function harness() {
-  const nodes = Object.fromEntries(['checkout-modal','selectedPackageCode','selectedPackageTitle','modalDomain','modalEmail','domainInput','auditEmail','customAmount','customAmountWrap','checkoutStatus','loadingBox','auditFallbackMessage'].map(id => [id, element(id)]));
+  const nodes = Object.fromEntries(['checkout-modal','checkout-tier','selectedPackageTitle','checkout-price-display','checkout-url','checkout-email','domainInput','auditEmail','customAmount','customAmountWrap','checkoutStatus','loadingBox','auditFallbackMessage'].map(id => [id, element(id)]));
   const listeners = {};
   const doc = {
     __auditosCheckoutDelegationInstalled: false,
@@ -38,7 +38,7 @@ function click(h, code) {
 
 test('Diagnostic button click opens $29 modal with diagnostic code', () => {
   const h = harness(); click(h, 'DIAGNOSTIC_REPORT');
-  assert.equal(h.nodes.selectedPackageCode.value, 'DIAGNOSTIC_REPORT');
+  assert.equal(h.nodes['checkout-tier'].value, 'DIAGNOSTIC_REPORT');
   assert.match(h.nodes.selectedPackageTitle.textContent, /\$29 USDT/);
   assert.equal(h.nodes['checkout-modal'].classList.contains('hidden'), false);
 });
@@ -67,6 +67,6 @@ test('typed scanner URL and email are copied into checkout fields', () => {
   h.nodes.domainInput.value = 'https://example.com/';
   h.nodes.auditEmail.value = 'owner@example.com';
   click(h, 'DIAGNOSTIC_REPORT');
-  assert.equal(h.nodes.modalDomain.value, 'https://example.com/');
-  assert.equal(h.nodes.modalEmail.value, 'owner@example.com');
+  assert.equal(h.nodes['checkout-url'].value, 'https://example.com/');
+  assert.equal(h.nodes['checkout-email'].value, 'owner@example.com');
 });
