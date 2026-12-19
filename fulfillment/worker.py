@@ -171,7 +171,7 @@ def send_delivery_email(email,url,report,zip_path):
     msg["Message-ID"]=mid; msg["From"]=f"Ummehiba Enterprises <{user}>"; msg["To"]=email
     msg["Subject"]=f"Website audit & Option B turnkey bundle — {urlsplit(url).hostname}"
     lcp=report.get("lcp") or {}; ttfb=report.get("ttfb") or {}
-    footer="\n".join(["Best regards,","Ummehiba Enterprises","71-75 Shelton Street, Covent Garden, London, WC2H 9JQ, United Kingdom","This is an advertisement from Ummehiba Enterprises.","Reply STOP to opt out of future performance insights."])
+    footer="\n".join(["Best regards,","Ummehiba Enterprises","71-75 Shelton Street","Covent Garden","London, WC2H 9JQ","United Kingdom","This is an advertisement from Ummehiba Enterprises.","Reply STOP to opt out of future performance insights."])
     body="\n".join(["Hello,","Your audit report and five-file Option B turnkey bundle are attached.",f"Website: {url}",f"Mobile performance: {report.get('performance_score')}/100",f"SEO: {report.get('seo_score')}/100",f"LCP: {lcp.get('display') or 'Unavailable'}",f"TTFB: {ttfb.get('display') or 'Unavailable'}","No account access or client credentials are required. Nothing has been installed or deployed.","",footer])
     phone_re=re.compile(r"(?<!\w)(?:\+\d{8,15}|0\d{9,14}|\d{3,4}[- .]\d{3,4}[- .]\d{3,4})(?!\w)")
     if phone_re.search(body) or re.search(r"(?:wa\.me|api\.whatsapp\.com)",body,re.I): raise ValueError("Contact-policy violation in delivery email.")
