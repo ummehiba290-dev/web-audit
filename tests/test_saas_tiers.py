@@ -29,6 +29,24 @@ class SaaSTierTests(unittest.TestCase):
         self.assertIn("ZERO CREDENTIAL GUARANTEE", html)
         self.assertIn("71-75 Shelton Street", html)
         self.assertIn("London, WC2H 9JQ", html)
+        self.assertIn("This is an advertisement from Ummehiba Enterprises.", html)
+        self.assertIn("Reply STOP to opt out of future performance insights.", html)
+
+    def test_all_fallback_and_hero_ctas_use_the_three_active_tiers(self):
+        html = Path("index.html").read_text(encoding="utf-8")
+        self.assertNotIn("Core Fix", html)
+        self.assertNotIn("Growth & AI Suite ($499)", html)
+        self.assertNotIn("Choose $199 Core Fix", html)
+        self.assertNotIn("Explore $499 Modernization", html)
+        self.assertIn("Diagnostic Report — $29 USDT", html)
+        self.assertIn("Turnkey Speed Bundle — $99 USDT (Recommended)", html)
+        self.assertIn("Enterprise Modernization Suite — $199 USDT", html)
+        self.assertIn("pricing-packages", html)
+        self.assertIn("scrollIntoView({ behavior: 'smooth', block: 'start' })", html)
+        self.assertIn("window.openCheckoutModal", html)
+        self.assertIn("'DIAGNOSTIC_REPORT'", html)
+        self.assertIn("'TURNKEY_SPEED_BUNDLE'", html)
+        self.assertIn("'ENTERPRISE_MODERNIZATION'", html)
 
     def test_enterprise_blueprint_is_embedded_without_adding_a_sixth_file(self):
         worker = Path("fulfillment/worker.py").read_text(encoding="utf-8")
