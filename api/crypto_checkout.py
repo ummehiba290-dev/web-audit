@@ -284,11 +284,37 @@ def _process_ipn(payload, signature):
     if not verify_ipn_signature(payload, signature, secret):
         raise InvalidIPNSignature("Invalid payment notification signature.")
     payment_id = str(payload.get("payment_id", "")).strip()
-    if not payment_id.isdigit():
+    invoice_id = str(payload.get("invoice_id", "")).strip()
+    if not payment_id and not invoice_id:
+        raise ValueError("Invalid payment or invoice reference.")
+    if payment_id and not payment_id.isdigit():
         raise ValueError("Invalid payment reference.")
+    if invoice_id and not invoice_id.isdigit():
+        raise ValueError("Invalid invoice reference.")
     api_key = os.getenv("NOWPAYMENTS_API_KEY", "")
     if not api_key:
         raise RuntimeError("Payment verification is not configured.")
+
+    # Hosted-invoice callbacks can identify the invoice, while payment callbacks
+    # identify the individual payment. Resolve invoice-only callbacks through the
+    # authenticated invoice endpoint, then independently verify the payment status.
+    invoice_snapshot = None
+    if invoice_id:
+        invoice_snapshot = _request_json(
+            "https://api.nowpayments.io/v1/invoice/" + urllib.parse.quote(invoice_id, safe=""),
+            headers={"x-api-key": api_key},
+        )
+        if str(invoice_snapshot.get("id", "")).strip() != invoice_id:
+            raise ValueError("Provider invoice reference mismatch.")
+        if not payment_id:
+            payment_id = str(invoice_snapshot.get("payment_id", "")).strip()
+            if not payment_id:
+                # An invoice can be created before an individual payment exists.
+                # Acknowledge without changing WAITING or triggering fulfillment.
+                return {"ok": True, "status": "PENDING", "invoice_id": invoice_id}
+            if not payment_id.isdigit():
+                raise ValueError("Invalid payment reference resolved from invoice.")
+
     verified = _request_json(
         "https://api.nowpayments.io/v1/payment/" + urllib.parse.quote(payment_id, safe=""),
         headers={"x-api-key": api_key},
@@ -296,14 +322,19 @@ def _process_ipn(payload, signature):
     verified_payment_id = str(verified.get("payment_id", "")).strip()
     if verified_payment_id != payment_id:
         raise ValueError("Provider payment reference mismatch.")
+    verified_invoice_id = str(verified.get("invoice_id", "")).strip()
+    if invoice_id and verified_invoice_id and verified_invoice_id != invoice_id:
+        raise ValueError("Provider invoice/payment reference mismatch.")
     order_id = str(verified.get("order_id", "")).strip()
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", order_id):
         raise ValueError("Payment has no valid merchant order reference.")
     rows = _supabase("GET", "client_orders", query="order_id=eq." + urllib.parse.quote(order_id, safe="") +
-                     "&select=order_id,amount_usd,package_type,pay_currency,payment_status,provider_payment_id")
+                     "&select=order_id,amount_usd,package_type,pay_currency,payment_status,provider_payment_id,provider_invoice_id")
     if not isinstance(rows, list) or len(rows) != 1:
         raise ValueError("Order was not found.")
     order = rows[0]
+    if invoice_id and str(order.get("provider_invoice_id", "")).strip() != invoice_id:
+        raise ValueError("Invoice does not belong to the matched order.")
     validation_order = {**order, "id": order["order_id"]}
     valid, reason = validate_finished_payment(validation_order, verified)
     if not valid:
