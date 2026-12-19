@@ -20,7 +20,7 @@ function fixture(overrides = {}) {
     'checkout-tier': node('TURNKEY_SPEED_BUNDLE'),
     'checkout-url': node('https://example.com/'),
     'checkout-email': node('owner@example.com'),
-    'checkout-error-banner': node(), checkoutStatus: node(),
+    'checkout-error-banner': node(), 'checkout-price-display': node(), checkoutStatus: node(),
     websiteHoneypot: node()
   };
   Object.assign(nodes, overrides);
@@ -50,7 +50,8 @@ test('safeSetValue and safeSetText tolerate absent DOM elements', () => {
 test('tier field and price display can be populated without null value exceptions', () => {
   const { document, nodes } = fixture();
   assert.equal(safeSetValue(document, 'checkout-tier', 'DIAGNOSTIC_REPORT'), true);
-  assert.equal(safeSetText(document, 'checkout-price-display', '$29 USDT'), false);
+  assert.equal(safeSetText(document, 'checkout-price-display', '$29 USDT'), true);
+  assert.equal(nodes['checkout-price-display'].textContent, '$29 USDT');
   assert.equal(nodes['checkout-tier'].value, 'DIAGNOSTIC_REPORT');
 });
 
