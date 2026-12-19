@@ -161,6 +161,60 @@ class TestCryptoCheckout(unittest.TestCase):
         })
         alert.assert_called_once()
 
+    def test_signed_invoice_id_only_ipn_resolves_payment_before_paid_transition(self):
+        order_id = "123e4567-e89b-12d3-a456-426614174000"
+        invoice_id = "987654321"
+        payment_id = "12345"
+        invoice = {"id": invoice_id, "payment_id": payment_id, "order_id": order_id}
+        verified = {
+            "payment_id": payment_id, "invoice_id": invoice_id,
+            "payment_status": "finished", "order_id": order_id,
+            "pay_currency": "usdtbsc", "price_currency": "usd",
+            "price_amount": "99.00", "pay_amount": "99.00",
+            "actually_paid": "99.00", "payin_hash": "0x" + "d" * 64,
+        }
+        calls = []
+        def fake_request(url, headers=None, **kwargs):
+            calls.append(url)
+            return invoice if "/invoice/" in url else verified
+        def fake_supabase(method, resource, payload=None, query=""):
+            if method == "GET":
+                return [{
+                    "order_id": order_id, "amount_usd": "99.00",
+                    "package_type": "TURNKEY_SPEED_BUNDLE", "pay_currency": "usdtbsc",
+                    "payment_status": "WAITING", "provider_payment_id": None,
+                    "provider_invoice_id": invoice_id,
+                }]
+            if resource == "rpc/mark_client_order_paid":
+                return {"ok": True, "already_processed": False, "order_id": order_id}
+            raise AssertionError("Unexpected Supabase request")
+        with patch.dict("os.environ", {
+            "NOWPAYMENTS_IPN_SECRET": "invoice-test-secret",
+            "NOWPAYMENTS_API_KEY": "test-nowpayments-key",
+        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
+             patch("api.crypto_checkout._request_json", side_effect=fake_request), \
+             patch("api.crypto_checkout._supabase", side_effect=fake_supabase), \
+             patch("api.crypto_checkout._send_verified_payment_alert") as alert:
+            result = _process_ipn({"invoice_id": invoice_id}, "valid-signature")
+        self.assertEqual(result["status"], "PAID_VERIFIED")
+        self.assertTrue(any("/v1/invoice/" + invoice_id in url for url in calls))
+        self.assertTrue(any("/v1/payment/" + payment_id in url for url in calls))
+        alert.assert_called_once()
+
+    def test_invoice_id_without_resolved_payment_stays_pending(self):
+        invoice_id = "987654321"
+        with patch.dict("os.environ", {
+            "NOWPAYMENTS_IPN_SECRET": "invoice-test-secret",
+            "NOWPAYMENTS_API_KEY": "test-nowpayments-key",
+        }), patch("api.crypto_checkout.verify_ipn_signature", return_value=True), \
+             patch("api.crypto_checkout._request_json", return_value={"id": invoice_id}), \
+             patch("api.crypto_checkout._supabase") as supabase, \
+             patch("api.crypto_checkout._send_verified_payment_alert") as alert:
+            result = _process_ipn({"invoice_id": invoice_id}, "valid-signature")
+        self.assertEqual(result, {"ok": True, "status": "PENDING", "invoice_id": invoice_id})
+        supabase.assert_not_called()
+        alert.assert_not_called()
+
     def test_provider_payment_id_must_match_signed_ipn_reference(self):
         order_id = "123e4567-e89b-12d3-a456-426614174000"
         verified = {
